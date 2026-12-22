@@ -2335,6 +2335,18 @@ kbd {
   height: 4px;
   flex: 1;
 }
+.step-meter.waiting > span {
+  width: 30%;
+  animation: step-waiting 1.4s ease-in-out infinite alternate;
+}
+@keyframes step-waiting {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(233%);
+  }
+}
 .setup-steps {
   list-style: none;
   margin: 22px 0 6px;

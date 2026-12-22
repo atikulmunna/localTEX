@@ -6,6 +6,8 @@ export interface StepView {
   text: string;
   done?: number;
   total?: number;
+  /** Whether `done` and `total` count bytes. */
+  bytes?: boolean;
 }
 export interface SetupView {
   runId: string | null;
@@ -95,6 +97,7 @@ export function applySetupEvent(view: SetupView, event: SetupEvent): SetupView {
             text: event.text,
             done: event.done,
             total: event.total,
+            bytes: event.bytes,
           },
         },
       };
@@ -128,6 +131,15 @@ export function applySetupEvent(view: SetupView, event: SetupEvent): SetupView {
   }
 }
 
+/** "3 of 12", or "42 of 131 MB". */
+export function stepAmount({ done = 0, total = 0, bytes }: StepView): string {
+  const shown = Math.min(done, total);
+  if (!bytes) return `${shown} of ${total}`;
+  // Small downloads keep a decimal, so they don't read "0 of 1 MB".
+  const megabytes = (n: number) => (n / 1e6).toFixed(total < 10e6 ? 1 : 0);
+  return `${megabytes(shown)} of ${megabytes(total)} MB`;
+}
+
 /** Overall completion from 0 to 1. */
 export function setupProgress(view: SetupView): number {
   if (view.status === "ready") return 1;
@@ -136,9 +148,10 @@ export function setupProgress(view: SetupView): number {
     const step = view.steps[id];
     if (step.state === "done" || step.state === "skipped") total += weights[id];
     else if (step.state === "running")
+      // A step counts a little from its start, and never less once it knows its size.
       total +=
         weights[id] *
-        (step.total ? Math.min(1, (step.done ?? 0) / step.total) : 0.1);
+        Math.max(0.1, step.total ? Math.min(1, (step.done ?? 0) / step.total) : 0);
   }
   return Math.min(1, total);
 }

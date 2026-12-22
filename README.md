@@ -3,10 +3,10 @@
 <p>
   <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><img src="docs/download-windows.svg" width="236" height="60" alt="Download for Windows"></a>
   &nbsp;
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.2.0/localTEX_0.2.0_aarch64.dmg"><img src="docs/download-mac.svg" width="236" height="60" alt="Download for Mac"></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.2.1/localTEX_0.2.1_aarch64.dmg"><img src="docs/download-mac.svg" width="236" height="60" alt="Download for Mac"></a>
 </p>
 
-Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.2.0). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
+Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.2.1). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
 
 A LaTeX editor for Windows and Mac that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
 
@@ -22,8 +22,8 @@ A LaTeX editor for Windows and Mac that runs entirely on your own computer. Writ
 localTEX runs on Macs with Apple silicon and macOS 26 or later. The window, toolbar, sidebar and menus are the system's own, so they follow your appearance and Liquid Glass settings.
 
 1. Install a LaTeX system: [MacTeX](https://tug.org/mactex/), which has every package, or [TinyTeX](https://yihui.org/tinytex/), which is small. Perl is already part of macOS.
-2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.2.0/localTEX_0.2.0_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
-3. The first launch checks LaTeX and installs the common packages it lacks. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
+2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.2.1/localTEX_0.2.1_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+3. The first launch checks LaTeX and installs the common packages it lacks. With a new TinyTeX that is a download of about 130 MB, and the setup window shows how much has arrived. You can close it and start writing meanwhile. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
 
 If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX folder** (for MacTeX, `/Library/TeX/texbin`).
 
@@ -172,7 +172,7 @@ On a Mac, drag localTEX from Applications to the Trash. On Windows, open **Windo
 
 **Status:** the unit, interface and Rust tests pass, the real-engine tests pass with MiKTeX 26.5 for pdfLaTeX, XeLaTeX and LuaLaTeX, and first-launch setup has been run against a real MiKTeX installation. Installing, upgrading and uninstalling on a clean Windows machine hasn't been tested yet, and the installer isn't code-signed.
 
-On a Mac, the unit, interface and Rust tests pass, and compiling, stopping a build, sharing, deleting and quitting with unsaved work were checked in the real app with TeX Live 2026 (TinyTeX). Installing packages with `tlmgr` has only been tested against a stand-in, and the app isn't notarized.
+On a Mac, the unit, interface and Rust tests pass, the real-engine tests pass with TeX Live 2026 for all three engines, and compiling, stopping a build, sharing, deleting and quitting with unsaved work were checked in the real app with TinyTeX, as were first-launch setup, which installs packages with `tlmgr`, and jumping from the source to the PDF. The app isn't notarized.
 
 ### Build from source
 
@@ -231,12 +231,12 @@ Both take an optional TeX folder as their first argument. Open a new terminal af
 ### How it works
 
 - `src/`: the React interface, CodeMirror editor, PDF.js viewer, the typed bridge to the desktop backend, and the indexing and diagnostics logic.
-- `crates/localtex-core/`: file safety, conflict-checked atomic writes, encodings, templates, compiler setup, package downloads, and Windows process handling. It is tested independently of the app.
+- `crates/localtex-core/`: file safety, conflict-checked atomic writes, encodings, templates, compiler setup, package downloads, and running and stopping LaTeX on Windows and Mac. It is tested independently of the app.
 - `src-tauri/`: the desktop commands, file watching, build events, recovery drafts, spell checking, and packaging. `src/mac.rs` there builds the Mac window: AppKit's sidebar glass, toolbar and menus around a transparent web view, styled by `src/mac.css`.
 
 Builds run `latexmk` with `-norc`, so no system, user or project rc file is loaded unless the user trusts the project's own `latexmkrc`; localTEX's output folder and safety options apply either way. Engines are limited to pdfLaTeX, XeLaTeX and LuaLaTeX. latexmk runs with `-f`, so LaTeX keeps going past recoverable errors (as on Overleaf); a PDF written during the build is shown even though latexmk exits with an error, and the Problems list reads only the last LaTeX pass. Preview builds compress lightly, because recompressing large images at the strongest level dominates compile time: pdfLaTeX and LuaLaTeX get `\pdfcompresslevel=1` (LuaTeX: `\pdfvariable compresslevel=1`) through latexmk's `-pretex` and `%P`, and XeLaTeX's `xdvipdfmx` gets `-z 1`. Export builds use the engines' normal compression. Without consent, LaTeX runs in the distributions' default restricted mode (`-shell-restricted`), which allows only a fixed list of safe helpers such as the EPS-to-PDF converter. Full shell escape needs the user's consent, recorded in app data, so copying a project's configuration can't grant it on another PC.
 
-Missing packages are found with `findtexmf`, which only searches and never opens MiKTeX's install prompt. Each one is fetched by compiling a tiny document that loads it with MiKTeX's installer allowed, so MiKTeX resolves the right package and its dependencies. Folders with non-ASCII names are compiled through their Windows short (8.3) names or an ASCII junction, because Perl and MiKTeX can't handle them otherwise; SyncTeX positions are translated back.
+With MiKTeX, missing packages are found with `findtexmf`, which only searches and never opens MiKTeX's install prompt. Each one is fetched by compiling a tiny document that loads it with MiKTeX's installer allowed, so MiKTeX resolves the right package and its dependencies. On a Mac, a TeX Live the user can write to gets its packages from `tlmgr`, which first looks up the package that provides each missing file. On Windows, folders with non-ASCII names are compiled through their Windows short (8.3) names or an ASCII junction, because Perl and MiKTeX can't handle them otherwise; SyncTeX positions are translated back.
 
 Each project's settings live in `.localtex/project.json` (version `1`, optional `root` and `engine`, a `shellEscape` flag, and `latexmkrc`), and build output in `.localtex/build/`. App settings and recovery drafts are stored in the application data folder for `app.localtex.studio`.
 

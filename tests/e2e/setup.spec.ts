@@ -4,6 +4,24 @@ import { installDesktopDouble, recorded } from "./desktop-double";
 const send = (page: Page, event: object) =>
   page.evaluate((e) => (window as any).testIPC.setup(e), event);
 
+test("a large download shows how much has arrived", async ({ page }) => {
+  await installDesktopDouble(page, { setupComplete: false });
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: "Set up LaTeX" });
+  const meter = dialog.locator(".step-meter");
+  await expect.poll(async () => (await recorded(page)).setups.length).toBe(1);
+  await send(page, { kind: "step", step: "tools", state: "done", text: "Found TeX Live 2026 and latexmk" });
+  await send(page, { kind: "step", step: "packages", state: "running", text: "Contacting the server" });
+  await expect(meter).toHaveClass(/waiting/);
+  await send(page, {
+    kind: "progress", step: "packages", done: 42_400_000, total: 131_000_000, bytes: true,
+    text: "Downloading packages",
+  });
+  await expect(dialog).toContainText("42 of 131 MB");
+  await expect(meter).not.toHaveClass(/waiting/);
+  await expect(meter.locator("span")).toHaveAttribute("style", /width: 32\./);
+});
+
 test("first launch sets up LaTeX in a dialog that can keep running in the background", async ({
   page,
 }) => {

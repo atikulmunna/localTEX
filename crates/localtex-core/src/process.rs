@@ -268,6 +268,12 @@ pub fn output_timeout_limit(
     bytes.extend(b.join().unwrap_or_default());
     Ok((success, String::from_utf8_lossy(&bytes).trim().to_string()))
 }
+/// What a running command reports: a line it printed, or, several times a second while it
+/// prints nothing, that it is still running.
+pub enum Output<'a> {
+    Line(&'a str),
+    Waiting,
+}
 /// Like `output_timeout_limit`, but reports each output line as it arrives, keeps the
 /// last `limit` bytes (where errors appear), and stops the process tree once `cancelled` is set.
 pub fn output_streaming(
@@ -275,7 +281,7 @@ pub fn output_streaming(
     timeout: Duration,
     limit: usize,
     cancelled: &AtomicBool,
-    on_line: &mut dyn FnMut(&str),
+    on_output: &mut dyn FnMut(Output),
 ) -> Result<(bool, String)> {
     let mut child = cmd
         .stdout(Stdio::piped())
@@ -315,8 +321,8 @@ pub fn output_streaming(
         .collect();
     drop(sender);
     let mut output = String::new();
-    let mut record = |line: String, output: &mut String| {
-        on_line(&line);
+    let record = |line: String, output: &mut String, on_output: &mut dyn FnMut(Output)| {
+        on_output(Output::Line(&line));
         output.push_str(&line);
         output.push('\n');
         if output.len() > limit {
@@ -348,8 +354,9 @@ pub fn output_streaming(
             Ok(None) => (),
             Err(e) => return Err(e.to_string()),
         }
-        if let Ok(line) = receiver.recv_timeout(Duration::from_millis(40)) {
-            record(line, &mut output);
+        match receiver.recv_timeout(Duration::from_millis(40)) {
+            Ok(line) => record(line, &mut output, on_output),
+            Err(_) => on_output(Output::Waiting),
         }
     };
     // Descendants can keep the pipes open after the main process exits.
@@ -358,7 +365,7 @@ pub fn output_streaming(
         let _ = reader.join();
     }
     for line in receiver.try_iter() {
-        record(line, &mut output);
+        record(line, &mut output, on_output);
     }
     Ok((success, output.trim().to_string()))
 }
@@ -678,8 +685,10 @@ mod tests {
         ]);
         let mut lines = Vec::new();
         let running = AtomicBool::new(false);
-        let (ok, text) = output_streaming(echo, Duration::from_secs(20), 12, &running, &mut |l| {
-            lines.push(l.to_string())
+        let (ok, text) = output_streaming(echo, Duration::from_secs(20), 12, &running, &mut |o| {
+            if let Output::Line(line) = o {
+                lines.push(line.to_string())
+            }
         })
         .unwrap();
         assert!(ok);
@@ -732,8 +741,10 @@ mod tests {
         echo.args(["-c", "echo 'first line'; echo 'second line'"]);
         let mut lines = Vec::new();
         let running = AtomicBool::new(false);
-        let (ok, text) = output_streaming(echo, Duration::from_secs(20), 12, &running, &mut |l| {
-            lines.push(l.to_string())
+        let (ok, text) = output_streaming(echo, Duration::from_secs(20), 12, &running, &mut |o| {
+            if let Output::Line(line) = o {
+                lines.push(line.to_string())
+            }
         })
         .unwrap();
         assert!(ok);

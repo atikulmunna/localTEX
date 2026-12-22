@@ -3,7 +3,7 @@
 //! so its packages are installed with TeX Live Utility instead.
 use crate::{fetch::Fetched, process, workspace::Result};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::Path,
     process::Command,
@@ -76,12 +76,84 @@ fn manageable(root: &Path) -> bool {
             .is_ok()
 }
 
-/// "[3/12, 00:10/00:40] install: pgfplots [1024k]" gives (3, 12, "pgfplots").
-pub fn progress(line: &str) -> Option<(usize, usize, &str)> {
-    let (counts, rest) = line.trim().strip_prefix('[')?.split_once(']')?;
-    let (done, total) = counts.split(',').next()?.split_once('/')?;
-    let package = rest.split_once("install:")?.1.split_whitespace().next()?;
-    Some((done.trim().parse().ok()?, total.trim().parse().ok()?, package))
+/// How far `tlmgr --machine-readable install` has come, in bytes. Package sizes run from a
+/// few kilobytes to 68 MB (biber), and tlmgr prints nothing while it waits for a download,
+/// so counting packages would leave the bar still for most of the wait. The files it is
+/// downloading are measured instead.
+#[derive(Default)]
+pub struct Download {
+    /// The size of everything to download, once tlmgr has worked it out.
+    pub total: u64,
+    /// Set when the last package is in place and only TeX's file lists are left to update.
+    pub finishing: bool,
+    finished: HashSet<String>,
+    finished_bytes: u64,
+    /// The package being unpacked, and its size.
+    current: Option<(String, u64)>,
+    /// The largest size seen of each package's downloads. tlmgr deletes them as it goes.
+    seen: HashMap<String, u64>,
+}
+impl Download {
+    /// Takes in one line of tlmgr's output: "total-bytes<TAB>131000000", then for each package
+    /// "pgf<TAB>i<TAB>-<TAB>75000<TAB>719494<TAB>...", and "end-of-updates" after the last.
+    pub fn line(&mut self, line: &str) {
+        let fields: Vec<_> = line.trim_end().split('\t').collect();
+        match fields[..] {
+            ["total-bytes", total] => self.total = total.parse().unwrap_or(0),
+            ["end-of-updates"] => {
+                self.finish_current();
+                self.finishing = true;
+            }
+            [package, _, _, _, size, _, ..] => {
+                self.finish_current();
+                self.current = Some((package.into(), size.parse().unwrap_or(0)));
+            }
+            _ => {}
+        }
+    }
+    fn finish_current(&mut self) {
+        if let Some((package, size)) = self.current.take() {
+            self.finished.insert(package);
+            self.finished_bytes += size;
+        }
+    }
+    /// Measures the downloads in tlmgr's temporary folder.
+    pub fn measure(&mut self, folder: &Path) {
+        // tlmgr nests them: <folder>/<run>/<downloads>/.stage1/biber.universal-darwin.tar.xz
+        self.measure_folder(folder, 4);
+    }
+    fn measure_folder(&mut self, folder: &Path, depth: usize) {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            // Files come and go while tlmgr works, so one that is already gone is skipped.
+            let Ok(info) = entry.metadata() else { continue };
+            if info.is_dir() {
+                if depth > 0 {
+                    self.measure_folder(&entry.path(), depth - 1);
+                }
+            } else if let Some((container, _)) =
+                entry.file_name().to_string_lossy().split_once(".tar.")
+            {
+                let size = self.seen.entry(container.into()).or_default();
+                *size = info.len().max(*size);
+            }
+        }
+    }
+    pub fn done(&self) -> u64 {
+        let arriving: u64 = self
+            .seen
+            .iter()
+            .filter(|(container, _)| {
+                // Documentation and sources come in files of their own.
+                let package = [".doc", ".source"]
+                    .iter()
+                    .find_map(|kind| container.strip_suffix(kind))
+                    .unwrap_or(container);
+                !self.finished.contains(package)
+            })
+            .map(|(_, size)| size)
+            .sum();
+        (self.finished_bytes + arriving).min(self.total)
+    }
 }
 
 /// One search pattern for all `files`, so the package list is downloaded only once.
@@ -159,9 +231,12 @@ pub fn list_installed(directory: &Option<String>) -> Command {
     list.args(["info", "--only-installed", "--data", "name"]);
     list
 }
-pub fn install(directory: &Option<String>, packages: &[&str]) -> Command {
+/// Installs `packages`, downloading them inside `temporary`, where `Download` can measure
+/// them. Its output is meant for `Download::line`.
+pub fn install(directory: &Option<String>, packages: &[&str], temporary: &Path) -> Command {
     let mut install = tool(directory, "tlmgr");
-    install.arg("install").args(packages);
+    install.env("TMPDIR", temporary);
+    install.args(["--machine-readable", "install"]).args(packages);
     install
 }
 
@@ -185,13 +260,42 @@ mod tests {
         assert!(!found.contains_key("typo.sty"));
     }
     #[test]
-    fn install_progress_is_read_from_tlmgr() {
-        assert_eq!(
-            progress("[ 3/12, 00:10/00:40] install: pgfplots [1024k]"),
-            Some((3, 12, "pgfplots"))
-        );
-        assert_eq!(progress("running mktexlsr ..."), None);
-        assert_eq!(progress("[1/2, ??:??/??:??] update: hyperref [9k]"), None);
+    fn progress_counts_the_bytes_that_have_arrived() {
+        let temporary = tempfile::tempdir().unwrap();
+        let downloads = temporary.path().join("run/downloads");
+        let stage = downloads.join(".stage1");
+        fs::create_dir_all(&stage).unwrap();
+        let biber = "biber.universal-darwin.tar.xz";
+        let mut download = Download::default();
+        download.line("location-url\thttps://mirror.ctan.org/systems/texlive/tlnet");
+        assert_eq!((download.total, download.done()), (0, 0));
+        download.line("total-bytes\t1000");
+        download.line("end-of-header");
+
+        // tlmgr is silent while the first and largest package downloads.
+        fs::write(stage.join(biber), [0; 300]).unwrap();
+        fs::write(stage.join("pgf.tar.xz"), [0; 50]).unwrap();
+        fs::write(stage.join("texlive.tlpdb.xz"), [0; 900]).unwrap();
+        download.measure(temporary.path());
+        assert_eq!(download.done(), 350);
+        fs::write(stage.join(biber), [0; 800]).unwrap();
+        fs::rename(stage.join(biber), downloads.join(biber)).unwrap();
+        download.measure(temporary.path());
+        assert_eq!(download.done(), 850);
+
+        // Deleting an unpacked download, or counting it as installed, doesn't move the bar back.
+        download.line("biber.universal-darwin\ti\t-\t75000\t800\t??:??\t??:??\t-\t-\t2.21");
+        fs::remove_file(downloads.join(biber)).unwrap();
+        download.measure(temporary.path());
+        assert_eq!(download.done(), 850);
+        download.line("pgf\ti\t-\t75001\t200\t00:10\t00:12\t-\t-\t3.1");
+        assert_eq!(download.done(), 850);
+        assert!(!download.finishing);
+        download.line("end-of-updates");
+        assert_eq!(download.done(), 1000);
+        assert!(download.finishing);
+        download.line("running mktexlsr ...");
+        assert_eq!(download.done(), 1000);
     }
     #[test]
     fn only_a_writable_tex_live_with_tlmgr_is_managed() {

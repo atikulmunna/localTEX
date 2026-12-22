@@ -99,7 +99,8 @@ This is a multi-file research paper. See Figure~\ref{fig:test}.
         .find_map(|line| line.strip_prefix("Input:"))
         .unwrap_or_else(|| panic!("{result}"));
     assert!(ok);
-    let real = long_path(input.trim()).unwrap();
+    // Only Windows has short names to expand.
+    let real = long_path(input.trim()).unwrap_or_else(|| input.trim().into());
     assert!(
         real.contains("Research বাংলা with spaces"),
         "{input} -> {real}"

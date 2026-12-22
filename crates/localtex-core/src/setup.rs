@@ -1,6 +1,11 @@
 //! First-run LaTeX setup: find the toolchain, install the common packages, then compile
 //! sample documents, which also lets MiKTeX fetch the files those packages load.
-use crate::{paths, process, texlive, workspace::Result};
+use crate::{
+    paths,
+    process::{self, Output},
+    texlive,
+    workspace::Result,
+};
 use serde::Serialize;
 use std::{
     collections::HashSet,
@@ -101,6 +106,8 @@ pub enum Event {
         step: Step,
         done: usize,
         total: usize,
+        /// Whether `done` and `total` count bytes, rather than packages or documents.
+        bytes: bool,
         text: String,
     },
     Line {
@@ -139,9 +146,9 @@ pub struct Outcome {
     pub installed: Vec<String>,
 }
 
-/// Runs one external command, reporting its output lines; returns (success, output tail).
+/// Runs one external command, reporting its output; returns (success, output tail).
 pub type Exec<'a> =
-    dyn FnMut(Command, Duration, &mut dyn FnMut(&str)) -> Result<(bool, String)> + 'a;
+    dyn FnMut(Command, Duration, &mut dyn FnMut(Output)) -> Result<(bool, String)> + 'a;
 
 pub fn run(
     directory: &Option<String>,
@@ -150,8 +157,8 @@ pub fn run(
 ) -> std::result::Result<Outcome, Failure> {
     run_with(
         directory,
-        &mut |command, timeout, on_line| {
-            process::output_streaming(command, timeout, 64 * 1024, cancelled, on_line)
+        &mut |command, timeout, on_output| {
+            process::output_streaming(command, timeout, 64 * 1024, cancelled, on_output)
         },
         &|| texlive::available(directory),
         cancelled,
@@ -324,7 +331,8 @@ fn run_with(
         let mut list = tool("miktex");
         list.args(["packages", "list", "--template", "{id},{isInstalled}\n"]);
         // The full listing is larger than the output tail, so read it line by line.
-        let listed = exec(list, Duration::from_secs(120), &mut |line| {
+        let listed = exec(list, Duration::from_secs(120), &mut |output| {
+            let Output::Line(line) = output else { return };
             if let Some((id, flag)) = line.trim().split_once(',') {
                 if matches!(flag.trim(), "1" | "true" | "True") && wanted.contains(id.trim()) {
                     present.insert(id.trim().to_string());
@@ -352,12 +360,15 @@ fn run_with(
                 step: Step::Packages,
                 done: index,
                 total: missing.len(),
+                bytes: false,
                 text: format!("Installing {package}"),
             });
             let mut install = tool("miktex");
             install.args(["packages", "require", package]);
-            match exec(install, Duration::from_secs(15 * 60), &mut |line| {
-                report(Event::Line { text: line.into() })
+            match exec(install, Duration::from_secs(15 * 60), &mut |output| {
+                if let Output::Line(line) = output {
+                    report(Event::Line { text: line.into() })
+                }
             }) {
                 Ok((true, _)) => installed.push(package.to_string()),
                 Err(e) if is_stop(&e) => return Err(stopped(Step::Packages)),
@@ -403,6 +414,7 @@ fn run_with(
             step: Step::Verify,
             done: index,
             total: SAMPLES.len(),
+            bytes: false,
             text: format!("Compiling sample {} of {}", index + 1, SAMPLES.len()),
         });
         let mut compile = tool("pdflatex");
@@ -418,7 +430,8 @@ fn run_with(
             &filename,
         ]);
         let mut last_progress: Option<Instant> = None;
-        let result = exec(compile, Duration::from_secs(20 * 60), &mut |line| {
+        let result = exec(compile, Duration::from_secs(20 * 60), &mut |output| {
+            let Output::Line(line) = output else { return };
             report(Event::Line { text: line.into() });
             if let Some(file) = loaded_file(line) {
                 if last_progress.is_none_or(|at| at.elapsed() > Duration::from_millis(150)) {
@@ -427,6 +440,7 @@ fn run_with(
                         step: Step::Verify,
                         done: index,
                         total: SAMPLES.len(),
+                        bytes: false,
                         text: format!("Loading {file}"),
                     });
                 }
@@ -452,6 +466,7 @@ fn run_with(
         step: Step::Verify,
         done: SAMPLES.len(),
         total: SAMPLES.len(),
+        bytes: false,
         text: "Sample documents compiled".into(),
     });
     report(Event::Step {
@@ -484,8 +499,10 @@ fn tex_live_packages(
     match exec(
         texlive::list_installed(directory),
         Duration::from_secs(120),
-        &mut |line| {
-            present.insert(line.trim().to_string());
+        &mut |output| {
+            if let Output::Line(line) = output {
+                present.insert(line.trim().to_string());
+            }
         },
     ) {
         Ok((true, _)) => {}
@@ -507,24 +524,49 @@ fn tex_live_packages(
         .filter(|name| !present.contains(*name))
         .collect();
     if !missing.is_empty() {
-        report(Event::Progress {
+        report(Event::Step {
             step,
-            done: 0,
-            total: missing.len(),
+            state: StepState::Running,
             text: "Contacting TeX Live’s package server".into(),
         });
-        let install = texlive::install(directory, &missing);
-        match exec(install, Duration::from_secs(30 * 60), &mut |line| {
-            report(Event::Line { text: line.into() });
-            // tlmgr also counts the packages these depend on, so its total is larger.
-            if let Some((done, total, package)) = texlive::progress(line) {
-                report(Event::Progress {
-                    step,
-                    done: done.saturating_sub(1),
-                    total,
-                    text: format!("Installing {package}"),
-                });
+        // Its own folder shows how much has arrived, and leaves nothing behind when stopped.
+        let temporary =
+            tempfile::tempdir().map_err(|e| fail(step, Problem::Download, e.to_string()))?;
+        let install = texlive::install(directory, &missing, temporary.path());
+        let mut download = texlive::Download::default();
+        let mut measured: Option<Instant> = None;
+        let mut last = None;
+        match exec(install, Duration::from_secs(30 * 60), &mut |output| {
+            if let Output::Line(line) = output {
+                report(Event::Line { text: line.into() });
+                download.line(line);
             }
+            if download.total == 0
+                || measured.is_some_and(|at| at.elapsed() < Duration::from_millis(200))
+                    && !download.finishing
+            {
+                return;
+            }
+            measured = Some(Instant::now());
+            download.measure(temporary.path());
+            let now = (download.done(), download.finishing);
+            if last == Some(now) {
+                return;
+            }
+            last = Some(now);
+            report(Event::Progress {
+                step,
+                done: now.0 as usize,
+                total: download.total as usize,
+                bytes: true,
+                text: if download.finishing {
+                    "Adding the packages to TeX Live’s file list".into()
+                } else if now.0 == download.total {
+                    "Unpacking the packages".into()
+                } else {
+                    "Downloading packages".into()
+                },
+            });
         }) {
             Ok((true, _)) => {}
             Err(e) if is_stop(&e) => return Err(stopped(step)),
@@ -575,8 +617,8 @@ mod tests {
     fn miktex<'a>(
         missing: &'static [&'static str],
         calls: &'a mut Vec<Vec<String>>,
-    ) -> impl FnMut(Command, Duration, &mut dyn FnMut(&str)) -> Result<(bool, String)> + 'a {
-        move |command, _, on_line| {
+    ) -> impl FnMut(Command, Duration, &mut dyn FnMut(Output)) -> Result<(bool, String)> + 'a {
+        move |command, _, on_output| {
             let mut call = vec![program(&command)];
             call.extend(args(&command));
             calls.push(call.clone());
@@ -587,7 +629,8 @@ mod tests {
                 ("latexmk" | "perl", Some("--version")) => Ok((true, String::new())),
                 ("miktex", _) if call[2] == "list" => {
                     for package in COMMON_PACKAGES {
-                        on_line(&format!("{package},{}", !missing.contains(package)));
+                        let line = format!("{package},{}", !missing.contains(package));
+                        on_output(Output::Line(&line));
                     }
                     Ok((true, String::new()))
                 }
@@ -595,7 +638,7 @@ mod tests {
                 ("pdflatex", _) => {
                     let file = std::path::Path::new(call.last().unwrap());
                     let working = command.get_current_dir().unwrap();
-                    on_line("(C:/MiKTeX/tex/latex/pgf/frontendlayer/tikz.sty");
+                    on_output(Output::Line("(C:/MiKTeX/tex/latex/pgf/frontendlayer/tikz.sty"));
                     std::fs::write(working.join(file.with_extension("pdf")), b"PDF").unwrap();
                     Ok((true, String::new()))
                 }
@@ -645,6 +688,7 @@ mod tests {
             step: Step::Packages,
             done: 0,
             total: 1,
+            bytes: false,
             text: "Installing kvsetkeys".into()
         }));
         assert!(events
@@ -791,21 +835,34 @@ mod tests {
         let mut events = Vec::new();
         let outcome = run_with(
             &None,
-            &mut |command, _, on_line| {
+            &mut |command, _, on_output| {
                 let call = args(&command);
                 match (program(&command).as_str(), call[0].as_str()) {
                     (_, "--version") => Ok((true, "pdfTeX 3.14 (TeX Live 2026)".into())),
                     ("tlmgr", "info") => {
                         for package in texlive::COMMON_PACKAGES {
                             if !["siunitx", "synctex"].contains(package) {
-                                on_line(package);
+                                on_output(Output::Line(package));
                             }
                         }
                         Ok((true, String::new()))
                     }
-                    ("tlmgr", "install") => {
+                    ("tlmgr", "--machine-readable") => {
                         installs.push(call[1..].to_vec());
-                        on_line("[1/3, ??:??/??:??] install: siunitx [512k]");
+                        let folder = command
+                            .get_envs()
+                            .find(|(name, _)| *name == "TMPDIR")
+                            .and_then(|(_, folder)| folder)
+                            .unwrap();
+                        on_output(Output::Waiting);
+                        on_output(Output::Line("total-bytes\t4000"));
+                        // The download is only visible on disk: tlmgr says nothing meanwhile.
+                        let file = std::path::Path::new(folder).join("siunitx.tar.xz");
+                        std::fs::write(file, [0; 1500]).unwrap();
+                        std::thread::sleep(Duration::from_millis(250));
+                        on_output(Output::Waiting);
+                        on_output(Output::Line("siunitx\ti\t-\t75000\t4000\t??:??\t??:??"));
+                        on_output(Output::Line("end-of-updates"));
                         Ok((true, String::new()))
                     }
                     _ => {
@@ -823,13 +880,17 @@ mod tests {
         .unwrap();
         assert!(outcome.installs && !outcome.miktex);
         assert_eq!(outcome.installed, ["siunitx", "synctex"]);
-        assert_eq!(installs, [["siunitx", "synctex"]]);
-        assert!(events.contains(&Event::Progress {
-            step: Step::Packages,
-            done: 0,
-            total: 3,
-            text: "Installing siunitx".into()
-        }));
+        assert_eq!(installs, [["install", "siunitx", "synctex"]]);
+        let shown: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Progress { step: Step::Packages, done, total, bytes, .. } => {
+                    Some((*done, *total, *bytes))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown, [(0, 4000, true), (1500, 4000, true), (4000, 4000, true)]);
     }
 
     #[test]

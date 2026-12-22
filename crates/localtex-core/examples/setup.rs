@@ -10,13 +10,24 @@ fn main() {
         &directory,
         &AtomicBool::new(false),
         &mut |event| match event {
-            Event::Step { step, state, text } => println!("[{step:?}] {state:?}: {text}"),
+            Event::Step { step, state, text } => println!(
+                "{:6.1}s [{step:?}] {state:?}: {text}",
+                started.elapsed().as_secs_f32()
+            ),
             Event::Progress {
                 step,
                 done,
                 total,
+                bytes,
                 text,
-            } => println!("[{step:?}] {done}/{total} {text}"),
+            } => {
+                let amount = if bytes {
+                    format!("{}/{} MB", done / 1_000_000, total / 1_000_000)
+                } else {
+                    format!("{done}/{total}")
+                };
+                println!("{:6.1}s [{step:?}] {amount} {text}", started.elapsed().as_secs_f32())
+            }
             Event::Line { .. } => {}
         },
     );

@@ -8,7 +8,13 @@ import {
 } from "lucide-react";
 import { Modal } from "./Modal";
 import { latexDownload, mac } from "./platform";
-import { firstLine, setupProgress, setupSteps, type SetupView } from "./setupState";
+import {
+  firstLine,
+  setupProgress,
+  setupSteps,
+  stepAmount,
+  type SetupView,
+} from "./setupState";
 
 // macOS comes with Perl.
 const perlDownload = "https://strawberryperl.com/";
@@ -91,17 +97,19 @@ export function SetupDialog({
                       ? "This step didn’t finish."
                       : state.text}
                   </span>
-                  {state.state === "running" && state.total ? (
+                  {state.state === "running" && (
                     <div className="setup-step-progress">
-                      <div className="step-meter">
-                        <span style={{ width: `${fraction * 100}%` }} />
+                      {/* Until a step knows its size, its bar shows only that it is working. */}
+                      <div className={`step-meter ${state.total ? "" : "waiting"}`}>
+                        <span
+                          style={
+                            state.total ? { width: `${fraction * 100}%` } : undefined
+                          }
+                        />
                       </div>
-                      <small>
-                        {Math.min(state.done ?? 0, state.total)} of{" "}
-                        {state.total}
-                      </small>
+                      {state.total ? <small>{stepAmount(state)}</small> : null}
                     </div>
-                  ) : null}
+                  )}
                 </div>
               </li>
             );

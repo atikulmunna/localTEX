@@ -25,6 +25,7 @@ import {
   beginSetup,
   idleSetup,
   setupProgress,
+  stepAmount,
 } from "../src/setupState.ts";
 import type { SetupEvent } from "../src/types.ts";
 
@@ -335,6 +336,26 @@ test("setup progress follows its own run and ignores stale runs", () => {
   view = beginSetup(view, "next");
   assert.equal(view.failure, undefined);
   assert.equal(view.steps.tools.state, "pending");
+});
+test("setup shows downloads in megabytes and its bar never moves back", () => {
+  const event = (e: Record<string, unknown>) => ({ runId: "r", ...e }) as SetupEvent;
+  let view = beginSetup(idleSetup(), "r");
+  let last = 0;
+  const show = (e: Record<string, unknown>) => {
+    view = applySetupEvent(view, event(e));
+    assert.ok(setupProgress(view) >= last, `${setupProgress(view)} after ${last}`);
+    last = setupProgress(view);
+    return stepAmount(view.steps.packages);
+  };
+  const packages = { kind: "progress", step: "packages", bytes: true, total: 131_000_000, text: "" };
+  show({ kind: "step", step: "tools", state: "done", text: "" });
+  show({ kind: "step", step: "packages", state: "running", text: "Contacting the server" });
+  assert.equal(show({ ...packages, done: 0 }), "0 of 131 MB");
+  assert.equal(show({ ...packages, done: 42_400_000 }), "42 of 131 MB");
+  assert.equal(show({ ...packages, done: 131_000_000 }), "131 of 131 MB");
+  show({ kind: "step", step: "packages", state: "done", text: "" });
+  assert.equal(stepAmount({ state: "running", text: "", bytes: true, done: 300_000, total: 1_200_000 }), "0.3 of 1.2 MB");
+  assert.equal(stepAmount({ state: "running", text: "", done: 3, total: 12 }), "3 of 12");
 });
 test("the engine is detected from what the document loads", () => {
   assert.equal(detectEngine(String.raw`\usepackage{amsmath,fontspec}`), "xelatex");

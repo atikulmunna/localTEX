@@ -80,6 +80,8 @@ export type SetupEvent = { runId: string } & (
       step: SetupStep;
       done: number;
       total: number;
+      /** Whether `done` and `total` count bytes. */
+      bytes?: boolean;
       text: string;
     }
   | { kind: "line"; text: string }
