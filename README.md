@@ -10,7 +10,7 @@ Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon 
 
 A LaTeX editor for Windows and Mac that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
 
-![localTEX with a paper open: the file list, the editor with its formatting toolbar, and the compiled PDF beside it](docs/localtex-workspace.png)
+![Four views of localTEX on a Mac: the home screen with every project, a paper beside its compiled PDF, citation suggestions while writing, and the light appearance](docs/localtex-workspace.png)
 
 - **Overleaf-style writing:** a formatting toolbar, live PDF preview, spell check, word count, and jumping between source and PDF.
 - **No account and no cloud.** Your files never leave your computer. localTEX only goes online to download LaTeX packages.
