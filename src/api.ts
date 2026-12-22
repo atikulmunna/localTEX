@@ -140,6 +140,13 @@ export const api = {
     invoke<number | null>("last_modified", { directory }),
   /** Mac only: packs the saved project into a ZIP file and opens the share menu. */
   share: (projectId: string) => invoke<void>("share_project", { projectId }),
+  /** Mac only: puts a newer version in this one's place. It starts at the next launch. */
+  installUpdate: (version: string) => invoke<void>("install_update", { version }),
+  cancelUpdate: () => invoke<void>("cancel_update"),
+  onUpdate: (handler: (progress: { done: number; total: number }) => void) =>
+    listen<{ done: number; total: number }>("update-progress", (e) => handler(e.payload)),
+  /** Mac only: quits, and opens the version that was installed. */
+  reopenUpdated: () => invoke<void>("reopen_updated"),
   /** Mac only: a toolbar click or menu choice, by name. */
   onChrome: (handler: (action: string) => void) =>
     listen<string>("chrome-action", (e) => handler(e.payload)),

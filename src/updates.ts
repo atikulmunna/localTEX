@@ -42,6 +42,15 @@ const read = <T,>(key: string): T | null => {
     return null;
   }
 };
+/** The project that was open when an update was installed, to open it again; asked once. */
+export function projectToReopen(): string | null {
+  const saved = read<{ directory: string; at: number }>("reopen");
+  write("reopen", null);
+  return saved && Math.abs(Date.now() - saved.at) < hour ? saved.directory : null;
+}
+export const reopenAfterUpdate = (directory: string) =>
+  write("reopen", { directory, at: Date.now() });
+
 const write = (key: string, value: unknown) => {
   try {
     localStorage.setItem(`localtex.${key}`, JSON.stringify(value));

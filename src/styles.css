@@ -2756,6 +2756,29 @@ kbd {
   }
 }
 
+/* Updates (Mac) */
+.update-modal {
+  width: 440px;
+}
+.update-body {
+  padding: 0 28px 24px;
+}
+.update-body p {
+  color: var(--secondary);
+  line-height: 1.5;
+}
+.update-body .setup-meter {
+  margin-top: 14px;
+}
+.update-body .modal-footer > div {
+  display: flex;
+  gap: 8px;
+}
+.update-body .modal-footer .text-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 /* Version history: a page in place of the sidebar and the editor, which stay as they are
    underneath */
 .workspace-body {

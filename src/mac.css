@@ -480,7 +480,7 @@
   background: var(--control);
 }
 [data-platform="macos"] .modal form,
-[data-platform="macos"] :is(.settings-body, .setup-body) {
+[data-platform="macos"] :is(.settings-body, .setup-body, .update-body) {
   padding-left: 22px;
   padding-right: 22px;
 }

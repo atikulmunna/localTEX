@@ -52,7 +52,8 @@ import { PdfPreview } from "./PdfPreview";
 import { Modal } from "./Modal";
 import { HistoryView } from "./History";
 import { PackageStatus } from "./PackageStatus";
-import { useUpdates } from "./updates";
+import { projectToReopen, reopenAfterUpdate, useUpdates, type Update } from "./updates";
+import { UpdateDialog } from "./UpdateDialog";
 import { SetupDialog } from "./Setup";
 import { Home } from "./Home";
 import { FileGlyph, FileTree, previewable } from "./FileTree";
@@ -183,6 +184,7 @@ export default function App() {
     | "folder"
     | "main"
     | "history"
+    | "update"
     | null
   >(null);
   const modalRef = useRef(modal);
@@ -356,12 +358,28 @@ export default function App() {
     [],
   );
   const updates = useUpdates(desktop && updateNotices, (update) =>
-    notify(`localTEX ${update.version} is out. Settings has a link to it.`),
+    notify(
+      `localTEX ${update.version} is out. ${mac ? "You can install it from Settings." : "Settings has a link to it."}`,
+    ),
   );
+  /** The Mac app installs a new version itself; elsewhere its page has the download. */
+  const offerUpdate = (update: Update) => {
+    if (!mac) return openUrl(update.url);
+    setNotice("");
+    setModal("update");
+  };
+  /** The new version is in place: saves everything, and opens it. */
+  async function reopenUpdated() {
+    if (autoTimer.current) clearTimeout(autoTimer.current);
+    queued.current = false;
+    await saveAll(false);
+    if (projectRef.current) reopenAfterUpdate(projectRef.current.directory);
+    await api.reopenUpdated();
+  }
   async function checkForUpdate() {
     try {
       const update = await updates.check();
-      if (update) openUrl(update.url);
+      if (update) offerUpdate(update);
       else notify(`localTEX ${updates.current} is the newest version.`);
     } catch {
       notify("Couldn’t look for a new version. Check your connection and try again.");
@@ -1592,6 +1610,12 @@ export default function App() {
     const timer = setTimeout(() => setNotice(""), 9000);
     return () => clearTimeout(timer);
   }, [notice]);
+  // After an update the project that was open comes back, once the settings are here.
+  const [reopening, setReopening] = useState("");
+  useEffect(() => {
+    if (reopening) void loadProject(reopening);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reopening]);
   useEffect(() => {
     if (!desktop) return;
     // A discarded effect run (React StrictMode) must not start a second setup.
@@ -1601,6 +1625,7 @@ export default function App() {
       .then(async (s) => {
         if (!live) return;
         setSettings(s);
+        setReopening(projectToReopen() ?? "");
         setToolDir(s.toolDirectory ?? "");
         const status = await api.setupStatus(s.toolDirectory);
         if (!live) return;
@@ -2029,7 +2054,7 @@ export default function App() {
           onRemove={(path) => void forgetProject(path)}
           onHelp={() => setModal("help")}
           update={updates.update}
-          onUpdate={() => openUrl(updates.update!.url)}
+          onUpdate={() => offerUpdate(updates.update!)}
         />
       ) : !project ? (
         <main className="welcome">
@@ -2678,8 +2703,8 @@ export default function App() {
             {updates.update && (
               <button
                 className="status-update"
-                title="See what’s new and download it"
-                onClick={() => openUrl(updates.update!.url)}
+                title={mac ? "Install it" : "See what’s new and download it"}
+                onClick={() => offerUpdate(updates.update!)}
               >
                 <ArrowUpCircle size={13} /> localTEX {updates.update.version} is out
               </button>
@@ -2752,6 +2777,15 @@ export default function App() {
           onStop={() => void stopSetup()}
           onOpenUrl={openUrl}
           onChooseFolder={() => setModal("settings")}
+        />
+      )}
+      {modal === "update" && updates.update && (
+        <UpdateDialog
+          update={updates.update}
+          current={updates.current}
+          reopen={reopenUpdated}
+          onPage={() => openUrl(updates.update!.url)}
+          onClose={() => setModal(null)}
         />
       )}
       {modal === "new" && (
@@ -3264,7 +3298,7 @@ export default function App() {
                       </strong>
                       <p>
                         {updates.update
-                          ? `You have ${updates.current}. Its page shows what’s new and has the download.`
+                          ? `You have ${updates.current}. ${mac ? "It installs and reopens in a few seconds." : "Its page shows what’s new and has the download."}`
                           : "Updates are downloaded from the project’s page on GitHub."}
                       </p>
                     </div>
@@ -3272,11 +3306,11 @@ export default function App() {
                       className="button secondary"
                       onClick={() =>
                         updates.update
-                          ? openUrl(updates.update.url)
+                          ? offerUpdate(updates.update)
                           : void checkForUpdate()
                       }
                     >
-                      {updates.update ? "See what’s new" : "Check now"}
+                      {!updates.update ? "Check now" : mac ? "Install…" : "See what’s new"}
                     </button>
                   </div>
                   <label className="setting-row">

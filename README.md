@@ -3,17 +3,17 @@
 <p>
   <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="36" alt="Download for Windows"></picture></a>
   &nbsp;
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.0/localTEX_0.3.0_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.1/localTEX_0.3.1_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
 </p>
 
-Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.3.0). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
+Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.3.1). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
 
 A LaTeX editor for Windows and Mac that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
 
 ![Four views of localTEX on a Mac: the home screen with every project, a paper beside its compiled PDF, citation suggestions while writing, and the light appearance](docs/localtex-workspace.png)
 
 - **Overleaf-style writing:** a formatting toolbar, live PDF preview, spell check, word count, and jumping between source and PDF.
-- **No account and no cloud.** Your files never leave your computer. localTEX only goes online to download LaTeX packages and, on a Mac, to look for a newer version.
+- **No account and no cloud.** Your files never leave your computer. localTEX only goes online to download LaTeX packages and, on a Mac, new versions of itself.
 - **Packages handled for you.** When a document uses a package you don't have, localTEX downloads it before compiling.
 - **Version history** (Mac): every project keeps its earlier versions, to compare and restore.
 - **Works with your existing projects** from Overleaf, TeXstudio, TeXworks or VS Code.
@@ -23,7 +23,7 @@ A LaTeX editor for Windows and Mac that runs entirely on your own computer. Writ
 localTEX runs on Macs with Apple silicon and macOS 26 or later. The window, toolbar, sidebar and menus are the system's own, so they follow your appearance and Liquid Glass settings.
 
 1. Install a LaTeX system: [MacTeX](https://tug.org/mactex/), which has every package, or [TinyTeX](https://yihui.org/tinytex/), which is small. Perl is already part of macOS.
-2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.3.0/localTEX_0.3.0_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.3.1/localTEX_0.3.1_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
 3. The first launch checks LaTeX and installs the common packages it lacks. With a new TinyTeX that takes a few seconds on a normal connection. Two large packages follow in the background while you write, about 135 MB together: the tool behind `biblatex` bibliographies, and extra fonts. A document that needs the bibliography tool waits for it, and the status bar shows how much has arrived. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
 
 If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX folder** (for MacTeX, `/Library/TeX/texbin`).
@@ -36,7 +36,7 @@ The rest of this guide is written for Windows. On a Mac:
 - **Share** in the toolbar, or **File → Share…**, saves your work, packs the project into a ZIP file and opens the share menu (AirDrop, Mail, Messages and so on). The ZIP holds the files you see in the sidebar, without build output or hidden folders.
 - **Version history** opens from the **History** button in the toolbar, next to Share. localTEX keeps a version of the project's text files when you open it and as you save, at most one every five minutes. Pick a version to see what changed, word by word, or everything that has changed since then. Give the important ones a name, and restore one file or all of them; the files as they were are kept as a version too, so a restore can be undone. Versions stay in the project's hidden `.localtex` folder. They thin out after a day, except the ones you named, and images aren't included.
 - **Compiling is faster with pdfLaTeX.** Loading a document's packages often takes longer than typesetting it, so localTEX saves them after the first build and starts the next previews from there until you change the preamble. Exported PDFs are always built in full.
-- **New versions** are announced in the status bar and on the home screen. **localTEX → Check for Updates…** asks right away.
+- **New versions** are announced in the status bar and on the home screen. Click **Install** and localTEX updates itself, then reopens your project. **localTEX → Check for Updates…** asks right away.
 - Deleted files go to the Trash, spell check uses your Mac's dictionaries, and **Settings → Appearance** can follow the system.
 
 ## Install on Windows
@@ -164,7 +164,7 @@ A localTEX project is an ordinary folder, so the same folder opens in TeXstudio,
 
 There are no accounts, analytics, AI features or cloud compilation. Fonts and the PDF viewer are built in. localTEX connects to the internet only to download LaTeX packages: during setup, and when a document needs one that isn't installed. You can turn the second one off in **Settings → LaTeX → Download missing packages automatically**; failed builds then offer **Install and compile** instead.
 
-On a Mac, localTEX also reads a [small file on GitHub](docs/versions.json) once a day to see which version is the newest. Nothing about you or your documents is sent with it, and **Settings → Updates** turns it off.
+On a Mac, localTEX also reads a [small file on GitHub](docs/versions.json) once a day to see which version is the newest. Nothing about you or your documents is sent with it, and **Settings → Updates** turns it off. A new version is downloaded from this project's releases only when you click **Install**, and is installed only if it was signed with the author's key.
 
 ## Limits
 
@@ -203,6 +203,16 @@ npm run package
 ```
 
 The installer is written to `src-tauri/target/release/bundle/nsis/`. The first run may download the NSIS tooling and the WebView2 bootstrapper. Installers are **unsigned** unless a signing certificate is configured, so don't describe an unsigned build as a verified public release. To build only the executable, run `npm run tauri -- build --no-bundle`.
+
+### Release a Mac version
+
+The app installs an update only if its disk image was signed with the key whose public half is in `src-tauri/src/update.rs`:
+
+```sh
+scripts/sign-update.sh src-tauri/target/release/bundle/dmg/localTEX_VERSION_aarch64.dmg
+```
+
+This writes a `.sig` file. Publish both files in the release `vVERSION`, under their own names, before `docs/versions.json` on `main` names that version. The private half is in `~/.localtex/update-signing.key` on the author's Mac, never in the repository. Without it, installed copies can't be updated from the app any more.
 
 ### Tests
 

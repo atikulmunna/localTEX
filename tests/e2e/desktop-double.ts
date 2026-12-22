@@ -246,6 +246,17 @@ export async function installDesktopDouble(
           });
         }
         if (command === "plugin:app|version") return "0.2.1";
+        // The test finishes the update, or makes it fail with a reason.
+        if (command === "install_update") {
+          w.testIPC.fileOps.push({ command, version: args.version });
+          return new Promise((resolve, reject) => {
+            w.testIPC.finishUpdate = (reason?: string) => (reason ? reject(reason) : resolve(null));
+          });
+        }
+        if (command === "cancel_update" || command === "reopen_updated") {
+          w.testIPC.fileOps.push({ command, text: document.text });
+          return;
+        }
         if (command === "plugin:opener|open_url") {
           // As the app does: only the links its capabilities name, "*" being anything.
           const fits = (allowed: string) => {

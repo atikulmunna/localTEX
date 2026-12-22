@@ -4,6 +4,8 @@ mod compiler;
 #[cfg(target_os = "macos")]
 mod mac;
 mod spelling;
+#[cfg(target_os = "macos")]
+mod update;
 use localtex_core::{history, paths, preamble, process_job, setup, templates, texlive, workspace};
 
 use compiler::{ActiveBuild, Installer, ToolStatus};
@@ -1366,6 +1368,8 @@ pub fn run() {
             .js_init_script("window.__LOCALTEX_PLATFORM__ = 'macos';")
             .build(),
     );
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(update::Updates::default());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -1382,7 +1386,10 @@ pub fn run() {
                 }
             }
             #[cfg(target_os = "macos")]
-            mac::install(_app.handle())?;
+            {
+                mac::install(_app.handle())?;
+                std::thread::spawn(update::tidy);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1428,6 +1435,12 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             mac::set_chrome,
             #[cfg(target_os = "macos")]
+            update::install_update,
+            #[cfg(target_os = "macos")]
+            update::cancel_update,
+            #[cfg(target_os = "macos")]
+            update::reopen_updated,
+            #[cfg(target_os = "macos")]
             share_project,
             #[cfg(target_os = "macos")]
             import_zip,
@@ -1453,6 +1466,8 @@ pub fn run() {
                 while installing() && asked.elapsed() < Duration::from_secs(8) {
                     std::thread::sleep(Duration::from_millis(50));
                 }
+                #[cfg(target_os = "macos")]
+                update::finish(app);
             }
         });
 }
