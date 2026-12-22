@@ -1,7 +1,8 @@
 //! Downloads the packages and classes a document loads before it is compiled, so the first
-//! build after adding \usepackage{...} does not fail on a missing file. MiKTeX only: it
-//! finds the package that provides a file and installs it with its dependencies.
-use crate::{paths, process, workspace::Result};
+//! build after adding \usepackage{...} does not fail on a missing file. MiKTeX finds the
+//! package that provides a file and installs it with its dependencies; for a TeX Live the
+//! user can write to, tlmgr does the same (see `texlive`).
+use crate::{paths, process, texlive, workspace::Result};
 use serde::Serialize;
 use std::{thread, time::Duration};
 
@@ -10,7 +11,7 @@ use std::{thread, time::Duration};
 pub struct Fetched {
     /// Files that were missing and are now installed, such as "algorithm2e.sty".
     pub installed: Vec<String>,
-    /// Files MiKTeX could not provide: a typo, a project-only file, or no connection.
+    /// Files the distribution could not provide: a typo, a project-only file, or no connection.
     pub failed: Vec<String>,
 }
 
@@ -44,23 +45,24 @@ fn probe(file: &str) -> String {
     }
 }
 
-/// Whether TeX can find `file`. MiKTeX's findtexmf only searches; unlike kpsewhich it
-/// never opens an installation prompt.
-fn installed(directory: &Option<String>, file: &str) -> bool {
-    let mut find = process::command(process::executable(directory, "findtexmf"));
+/// Whether TeX can find `file`. MiKTeX's findtexmf only searches; unlike its kpsewhich it
+/// never opens an installation prompt. TeX Live has only kpsewhich, which has no prompt.
+fn installed(directory: &Option<String>, file: &str, miktex: bool) -> bool {
+    let search = if miktex { "findtexmf" } else { "kpsewhich" };
+    let mut find = process::command(process::executable(directory, search));
     process::apply_path(&mut find, directory);
     find.arg(file);
     matches!(process::output_timeout(find, Duration::from_secs(30)), Ok((true, path)) if !path.is_empty())
 }
 
 /// Files from `files` that TeX cannot find, checked in parallel.
-pub fn missing(directory: &Option<String>, files: &[String]) -> Vec<String> {
+pub fn missing(directory: &Option<String>, files: &[String], miktex: bool) -> Vec<String> {
     let checks: Vec<_> = files
         .iter()
         .filter(|file| valid_file(file))
         .map(|file| {
             let (directory, file) = (directory.clone(), file.clone());
-            thread::spawn(move || (!installed(&directory, &file)).then_some(file))
+            thread::spawn(move || (!installed(&directory, &file, miktex)).then_some(file))
         })
         .collect();
     checks
@@ -71,12 +73,20 @@ pub fn missing(directory: &Option<String>, files: &[String]) -> Vec<String> {
 
 /// Installs the files from `files` that are missing, using the project's engine so that
 /// engine-specific packages such as fontspec load.
-pub fn fetch(directory: &Option<String>, engine: &str, files: &[String]) -> Result<Fetched> {
+pub fn fetch(
+    directory: &Option<String>,
+    engine: &str,
+    files: &[String],
+    miktex: bool,
+) -> Result<Fetched> {
     if !process::ENGINES.contains(&engine) {
         return Err("Unsupported LaTeX engine.".into());
     }
     let mut result = Fetched::default();
-    let missing = missing(directory, files);
+    let missing = missing(directory, files, miktex);
+    if !miktex {
+        return texlive::fetch(directory, missing, |file| installed(directory, file, false));
+    }
     if missing.is_empty() {
         return Ok(result);
     }
@@ -98,7 +108,7 @@ pub fn fetch(directory: &Option<String>, engine: &str, files: &[String]) -> Resu
         // The probe may still fail afterwards (a package can need options or other
         // packages); what counts is whether the file is now installed.
         let _ = process::output_timeout(compile, Duration::from_secs(10 * 60));
-        if installed(directory, &file) {
+        if installed(directory, &file, true) {
             result.installed.push(file);
         } else {
             result.failed.push(file);
@@ -128,21 +138,28 @@ mod tests {
     #[test]
     fn installed_files_are_not_reported_missing() {
         // Uses the TeX installation on this machine when there is one.
-        if !installed(&None, "article.cls") {
+        let miktex = process::is_miktex(&None, "pdflatex").unwrap_or(cfg!(windows));
+        if !installed(&None, "article.cls", miktex) {
             return;
         }
         let files = [
             "article.cls".to_string(),
             "localtex-no-such-package.sty".to_string(),
         ];
-        assert_eq!(missing(&None, &files), ["localtex-no-such-package.sty"]);
+        assert_eq!(
+            missing(&None, &files, miktex),
+            ["localtex-no-such-package.sty"]
+        );
     }
     #[test]
-    #[ignore = "Downloads algorithm2e from MiKTeX's servers"]
+    #[ignore = "Downloads algorithm2e from the package servers"]
     fn a_missing_package_is_downloaded() {
-        let fetched = fetch(&None, "pdflatex", &["algorithm2e.sty".to_string()]).unwrap();
+        let directory = std::env::var("LOCALTEX_TOOL_DIRECTORY").ok();
+        let miktex = process::is_miktex(&directory, "pdflatex").unwrap();
+        let files = ["algorithm2e.sty".to_string()];
+        let fetched = fetch(&directory, "pdflatex", &files, miktex).unwrap();
         assert!(
-            fetched.failed.is_empty() && installed(&None, "algorithm2e.sty"),
+            fetched.failed.is_empty() && installed(&directory, "algorithm2e.sty", miktex),
             "{fetched:?}"
         );
     }

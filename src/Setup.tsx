@@ -7,12 +7,11 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Modal } from "./Modal";
+import { latexDownload, mac } from "./platform";
 import { firstLine, setupProgress, setupSteps, type SetupView } from "./setupState";
 
-const downloads = {
-  miktex: "https://miktex.org/download",
-  perl: "https://strawberryperl.com/",
-};
+// macOS comes with Perl.
+const perlDownload = "https://strawberryperl.com/";
 
 interface Props {
   view: SetupView;
@@ -51,7 +50,7 @@ export function SetupDialog({
                   ? `Installed ${view.installed.length} package${view.installed.length === 1 ? "" : "s"}.`
                   : "Every common package was already installed."
               } Compiling now starts right away.`
-            : "localTEX installs the packages most papers use, so your first compile is quick. This runs once and can take a few minutes. Packages download from MiKTeX’s servers."}
+            : `localTEX installs the packages most papers use, so your first compile is quick. This runs once and can take a few minutes. Packages download from ${mac ? "TeX Live" : "MiKTeX"}’s servers.`}
         </p>
         <div
           className={`setup-meter ${view.status}`}
@@ -151,20 +150,20 @@ export function SetupDialog({
           ) : (
             <>
               {failure?.problem === "missing-tex" ||
-              failure?.problem === "missing-perl" ? (
+              (failure?.problem === "missing-perl" && !mac) ? (
                 <button
                   className="button secondary"
                   onClick={() =>
                     onOpenUrl(
                       failure.problem === "missing-tex"
-                        ? downloads.miktex
-                        : downloads.perl,
+                        ? latexDownload.url
+                        : perlDownload,
                     )
                   }
                 >
                   <Download size={16} />
                   {failure.problem === "missing-tex"
-                    ? "Download MiKTeX"
+                    ? `Download ${latexDownload.name}`
                     : "Download Strawberry Perl"}
                 </button>
               ) : (

@@ -8,6 +8,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { trash } from "./platform";
 import type { ProjectFile } from "./types";
 
 /** Files the editor shows as a picture or a PDF instead of as text. */
@@ -63,7 +64,7 @@ function buildTree(files: ProjectFile[], folders: string[]): Node[] {
   sort(root);
   return root.children;
 }
-function Glyph({ path }: { path: string }) {
+export function FileGlyph({ path }: { path: string }) {
   if (/\.pdf$/i.test(path)) return <FileText size={15} className="tree-icon" />;
   if (previewable(path)) return <Image size={15} className="tree-icon" />;
   const bib = path.endsWith(".bib");
@@ -111,7 +112,7 @@ export function FileTree({
       <button
         className="icon-button"
         aria-label={`Delete ${path}`}
-        title="Move to the Recycle Bin"
+        title={`Move to the ${trash}`}
         onClick={() => onDelete(path, isFolder)}
       >
         <Trash2 size={14} />
@@ -166,7 +167,7 @@ export function FileTree({
             title={usable ? node.path : `${node.path} can't be opened here`}
             onClick={() => onOpen(node.path)}
           >
-            <Glyph path={node.path} />
+            <FileGlyph path={node.path} />
             <span className="file-name">{node.name}</span>
             {isDirty(node.path) && <span className="dirty-dot" />}
           </button>

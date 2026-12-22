@@ -1,5 +1,8 @@
 :root {
-  font-family: "DM Sans", sans-serif;
+  --font-ui: "DM Sans", sans-serif;
+  --font-serif: "Newsreader", Georgia, serif;
+  --font-mono: "IBM Plex Mono", monospace;
+  font-family: var(--font-ui);
   font-size: 14px;
   color: var(--text);
   background: var(--bg);
@@ -144,7 +147,7 @@ h3 {
   margin: 0;
 }
 kbd {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   border: 1px solid var(--border);
   border-bottom-width: 2px;
@@ -297,7 +300,7 @@ kbd {
   color: var(--button-text);
   align-items: center;
   justify-content: center;
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-style: italic;
   font-size: 27px;
   line-height: 1;
@@ -507,7 +510,7 @@ kbd {
   flex: 0 0 0.85em;
   width: 0.85em;
   height: 0.85em;
-  font-family: "DM Sans", sans-serif;
+  font-family: var(--font-ui);
   font-size: 0.85em;
   line-height: 1;
   letter-spacing: 0;
@@ -537,7 +540,7 @@ kbd {
   flex: 1;
 }
 .welcome-intro h1 {
-  font-family: "Newsreader", Georgia, serif;
+  font-family: var(--font-serif);
   font-size: clamp(54px, 5.6vw, 84px);
   font-weight: 400;
   letter-spacing: -2.5px;
@@ -591,13 +594,13 @@ kbd {
   color: #3d3940;
 }
 .paper-kicker {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 6px;
   letter-spacing: 1.8px;
   color: #8e8493;
 }
 .art-paper h2 {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-size: 38px;
   font-weight: 400;
   line-height: 1.02;
@@ -618,14 +621,14 @@ kbd {
   font-weight: 600;
 }
 .art-paper p {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-size: 10px;
   line-height: 1.6;
   margin: 8px 0 12px;
   color: #807782;
 }
 .art-formula {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-style: italic;
   font-size: 15px;
   text-align: center;
@@ -678,7 +681,7 @@ kbd {
   background: var(--raised);
 }
 .note-one {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-style: italic;
   font-size: 19px;
   color: var(--accent);
@@ -975,7 +978,7 @@ kbd {
   white-space: nowrap;
 }
 .file-glyph {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   line-height: 1;
   font-style: italic;
   font-weight: 500;
@@ -1081,7 +1084,7 @@ kbd {
   font-weight: 400;
 }
 .search-result small {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
   color: var(--secondary);
@@ -1464,7 +1467,7 @@ kbd {
   width: 75%;
 }
 .ghost-equation {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-size: 23px;
   font-style: italic;
   text-align: center;
@@ -1483,7 +1486,7 @@ kbd {
   );
 }
 .preview-invitation h3 {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-size: 30px;
   font-weight: 400;
   letter-spacing: -0.5px;
@@ -1513,7 +1516,7 @@ kbd {
   color: var(--secondary);
 }
 .empty-state h3 {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-size: 27px;
   font-weight: 400;
   color: var(--text);
@@ -1574,7 +1577,7 @@ kbd {
   flex-direction: column;
   min-width: 190px;
   padding: 5px;
-  font-family: "DM Sans", sans-serif;
+  font-family: var(--font-ui);
   font-size: var(--fs-ui);
 }
 .cm-spelling-menu button,
@@ -1733,7 +1736,7 @@ kbd {
   min-width: 160px;
 }
 .pdf-notice code {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
 }
 .missing-banner {
@@ -1753,7 +1756,7 @@ kbd {
   line-height: 1.5;
 }
 .missing-banner strong {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
 }
@@ -1761,7 +1764,7 @@ kbd {
   white-space: pre-wrap;
   overflow: auto;
   flex: 1;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.7;
   margin: 0;
@@ -1794,7 +1797,7 @@ kbd {
   line-height: 1.5;
 }
 .issue > small {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--secondary);
   white-space: nowrap;
@@ -1881,7 +1884,7 @@ kbd {
   border-bottom: 1px solid var(--border);
 }
 .modal-header h2 {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-size: 29px;
   letter-spacing: -0.5px;
   font-weight: 400;
@@ -2165,7 +2168,7 @@ kbd {
   text-underline-offset: 3px;
 }
 .tool-message {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.65;
   white-space: pre-wrap;
@@ -2196,7 +2199,7 @@ kbd {
   font-size: var(--fs-ui);
 }
 .tool-list summary strong {
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
 }
@@ -2452,7 +2455,7 @@ kbd {
   margin: 8px 0 0;
   max-height: 120px;
   overflow: auto;
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -2477,7 +2480,7 @@ kbd {
   padding: 12px 14px;
   border-radius: 9px;
   background: var(--hover);
-  font-family: "IBM Plex Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -2558,7 +2561,7 @@ kbd {
   max-width: 800px;
 }
 .fatal-error h1 {
-  font-family: "Newsreader", serif;
+  font-family: var(--font-serif);
   font-weight: 400;
   margin-bottom: 20px;
 }

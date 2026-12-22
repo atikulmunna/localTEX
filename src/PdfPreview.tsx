@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { keys } from "./platform";
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -328,7 +329,7 @@ export function PdfPreview({
               <h3>Your ideas, on paper.</h3>
               <p>Compile your project to see the PDF here.</p>
               <span className="shortcut">
-                <kbd>Ctrl</kbd> <kbd>Enter</kbd>
+                <kbd>{keys("Ctrl Enter")}</kbd>
               </span>
             </div>
           </div>

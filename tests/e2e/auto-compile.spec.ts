@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button").filter({ hasText: "Auto test" }).click();
   await page.getByRole("textbox", { name: "LaTeX source editor" }).click();
-  await page.keyboard.press("Control+Home");
+  await page.keyboard.press("ControlOrMeta+Home");
 });
 
 test("auto compile debounces edits, saves first, and coalesces edits during a build", async ({

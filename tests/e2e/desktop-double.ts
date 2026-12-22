@@ -1,5 +1,9 @@
 import type { Page } from "@playwright/test";
 
+/** Selects the previous word, as this computer's editors do it. */
+export const selectWordLeft =
+  process.platform === "darwin" ? "Alt+Shift+ArrowLeft" : "Control+Shift+ArrowLeft";
+
 // Replaces Tauri's IPC with an in-page double, so desktop flows run in the browser.
 // These are frontend integration checks; they do not claim native execution.
 export async function installDesktopDouble(
@@ -10,6 +14,13 @@ export async function installDesktopDouble(
     text?: string;
     encoding?: string;
     engine?: string | null;
+    /** Behave as the Mac app, with a native toolbar and menus around the page. */
+    mac?: boolean;
+    /** Projects opened before; without it there is one. */
+    recent?: string[];
+    opened?: Record<string, number>;
+    /** When each project's files last changed; a project left out has lost its folder. */
+    modified?: Record<string, number>;
     /** Files that start with \documentclass; given, no root is configured. */
     roots?: string[];
   } = {},
@@ -17,6 +28,7 @@ export async function installDesktopDouble(
   await page.addInitScript((options) => {
     const w = window as any;
     w.isTauri = true;
+    if (options.mac) w.__LOCALTEX_PLATFORM__ = "macos";
     const callbacks = new Map<number, Function>();
     const listeners = new Map<string, number>();
     let next = 1;
@@ -59,16 +71,20 @@ export async function installDesktopDouble(
       setups: [],
       configs: [],
       fileOps: [],
+      dialogs: [],
       spellChecks: [],
       fetches: [],
       holdFetch: false,
       releaseFetch: () => {},
       conflict: false,
+      /** Mac only: what the native toolbar and menus were last told to show. */
+      chrome: null,
       setupStatus: {
         complete: options.setupComplete ?? true,
         running: false,
         distribution: "MiKTeX 26.5",
         miktex: true,
+        installs: true,
       },
       emit(event: string, payload: unknown) {
         callbacks.get(listeners.get(event)!)?.({ payload });
@@ -114,10 +130,32 @@ export async function installDesktopDouble(
       async invoke(command: string, args: any) {
         w.testIPC.calls.push(command);
         if (command === "load_settings")
-          return { recent: ["D:/Auto test"], toolDirectory: null };
+          return {
+            recent: options.recent ?? ["D:/Auto test"],
+            opened: options.opened ?? {},
+            toolDirectory: null,
+          };
+        if (command === "save_settings") {
+          w.testIPC.settings = args.settings;
+          return;
+        }
+        if (command === "last_modified")
+          return options.modified ? (options.modified[args.directory] ?? null) : 1;
+        if (command === "import_zip") {
+          w.testIPC.fileOps.push({ command, ...args });
+          return "D:/Auto test";
+        }
         if (command === "plugin:event|listen") {
           listeners.set(args.event, args.handler);
           return next++;
+        }
+        if (command === "set_chrome") {
+          w.testIPC.chrome = args.chrome;
+          return;
+        }
+        if (command === "share_project") {
+          w.testIPC.fileOps.push({ command, ...args, text: document.text });
+          return;
         }
         if (command === "setup_status") return w.testIPC.setupStatus;
         // The dialog plugin's confirm() asks with a message and returns the clicked label.
@@ -153,7 +191,12 @@ export async function installDesktopDouble(
             ? args.sources.map((s: string) => `${args.folder}/${s.split("/").at(-1)}`)
             : undefined;
         }
-        if (command === "plugin:dialog|open") return ["C:/Pictures/chart.png"];
+        if (command === "plugin:dialog|open") {
+          w.testIPC.dialogs.push(args.options);
+          if (args.options.directory) return "D:/Papers";
+          if (args.options.filters) return "C:/Downloads/My Paper.zip";
+          return ["C:/Pictures/chart.png"];
+        }
         if (command === "plugin:dialog|save") return "C:/Exports/paper.pdf";
         if (command === "export_pdf") {
           w.testIPC.fileOps.push({ command, ...args });

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "macos-capability",
+  "description": "Show in Finder, on the Mac home screen",
+  "platforms": ["macOS"],
+  "windows": ["main"],
+  "permissions": ["opener:allow-reveal-item-in-dir"]
+}

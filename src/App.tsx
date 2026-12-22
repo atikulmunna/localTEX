@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open, save, confirm } from "@tauri-apps/plugin-dialog";
-import { openUrl as openUrlInBrowser } from "@tauri-apps/plugin-opener";
+import { openUrl as openUrlInBrowser, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { EditorView } from "@codemirror/view";
+import { redo, toggleComment, undo } from "@codemirror/commands";
+import { openSearchPanel } from "@codemirror/search";
 import {
   ArrowRight,
   BookOpen,
@@ -19,7 +21,6 @@ import {
   Files,
   FolderOpen,
   Hash,
-  Image,
   ImageOff,
   ListTree,
   Loader2,
@@ -48,7 +49,8 @@ import { Editor, clearEditorStates, forgetEditorState } from "./Editor";
 import { PdfPreview } from "./PdfPreview";
 import { Modal } from "./Modal";
 import { SetupDialog } from "./Setup";
-import { FileTree, previewable } from "./FileTree";
+import { Home } from "./Home";
+import { FileGlyph, FileTree, previewable } from "./FileTree";
 import { FilePreview } from "./FilePreview";
 import { EditorToolbar } from "./EditorToolbar";
 import {
@@ -73,6 +75,8 @@ import {
 } from "./core";
 import { demoDocuments, demoProject } from "./demo";
 import { SerialQueue } from "./serial";
+import { toggleWrap } from "./formatting";
+import { fileManager, keys, latexDownload, mac, trash } from "./platform";
 import type {
   BufferFile,
   BuildEvent,
@@ -98,6 +102,7 @@ const readPreference = <T,>(key: string, fallback: T): T => {
 };
 const persist = (key: string, value: unknown) =>
   localStorage.setItem(`localtex.${key}`, JSON.stringify(value));
+const darkMode = window.matchMedia("(prefers-color-scheme: dark)");
 const filename = (path: string) =>
   path.replaceAll("\\", "/").split("/").at(-1) ?? path;
 /** "bn-BD" becomes "Bangla (Bangladesh)", in the reader's own language. */
@@ -129,9 +134,12 @@ export default function App() {
   const editor = useRef<EditorView | null>(null);
   const [documents, setDocuments] = useState<DocumentFile[]>([]);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
-  const [theme, setTheme] = useState<"light" | "dark">(() =>
-    readPreference("theme", "light"),
+  // On a Mac the appearance follows the system until one is chosen.
+  const [theme, setTheme] = useState<"system" | "light" | "dark">(() =>
+    readPreference("theme", mac ? "system" : "light"),
   );
+  const [systemDark, setSystemDark] = useState(() => darkMode.matches);
+  const dark = theme === "system" ? systemDark : theme === "dark";
   const [mode, setMode] = useState<"write" | "review">(() =>
     readPreference("mode", "review"),
   );
@@ -197,7 +205,7 @@ export default function App() {
   const [spellLanguage, setSpellLanguage] = useState(() =>
     readPreference("spellLanguage", ""),
   );
-  // Dictionaries installed in Windows, such as en-US or bn-BD.
+  // Dictionaries installed on this computer, such as en-US or bn-BD.
   const [spellLanguages, setSpellLanguages] = useState<string[]>([]);
   const language = spellLanguages.includes(spellLanguage)
     ? spellLanguage
@@ -259,6 +267,7 @@ export default function App() {
     open: async () => {},
     safeLeave: async () => true,
     sync: async () => {},
+    chrome: (_action: string) => {},
   });
   const buffer = buffers.current.get(active);
   const dirty = Array.from(buffers.current.values()).some(
@@ -451,13 +460,13 @@ export default function App() {
     }
   }
   /**
-   * Downloads the packages and classes the documents load and MiKTeX lacks, before they
+   * Downloads the packages and classes the documents load and LaTeX lacks, before they
    * are compiled. Each file is checked once per session.
    */
   async function ensurePackages(docs: DocumentFile[]) {
     const p = projectRef.current;
     if (!desktop || !p || !downloadRef.current) return;
-    if (setupRef.current.status === "running" || setupRef.current.miktex === false)
+    if (setupRef.current.status === "running" || setupRef.current.installs === false)
       return;
     const files = requiredFiles(
       docs,
@@ -617,7 +626,9 @@ export default function App() {
         recent: [
           p.directory,
           ...settings.recent.filter((r) => r !== p.directory),
-        ].slice(0, 8),
+          // The Mac's home screen keeps every project; the welcome screen shows a few.
+        ].slice(0, mac ? 1000 : 8),
+        opened: { ...settings.opened, [p.directory]: Date.now() },
       };
       setSettings(next);
       await api.saveSettings(next);
@@ -653,6 +664,48 @@ export default function App() {
       title: "Open a LaTeX project",
     });
     if (typeof path === "string") await loadProject(path);
+  }
+  /** Asks where a new project goes, starting next to the one opened last. */
+  async function chooseParent(title: string) {
+    const parent = await open({
+      directory: true,
+      multiple: false,
+      title,
+      defaultPath: settings.recent[0]?.replace(/[\\/][^\\/]+[\\/]?$/, "") || undefined,
+    });
+    return typeof parent === "string" ? parent : null;
+  }
+  /** Makes a project from a ZIP file, such as Overleaf's Download → Source. */
+  async function importZip(zip?: string) {
+    try {
+      const file =
+        zip ??
+        (await open({
+          multiple: false,
+          title: "Import a ZIP file",
+          filters: [{ name: "ZIP file", extensions: ["zip"] }],
+        }));
+      if (typeof file !== "string") return;
+      const parent = await chooseParent("Choose where to put the imported project");
+      if (!parent) return;
+      setBusy(true);
+      await loadProject(await api.importZip(file, parent));
+    } catch (e) {
+      notify(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  /** Drops a project from the history. Its files stay where they are. */
+  async function forgetProject(path: string) {
+    const { [path]: _, ...opened } = settings.opened ?? {};
+    const next = {
+      ...settings,
+      recent: settings.recent.filter((r) => r !== path),
+      opened,
+    };
+    setSettings(next);
+    await api.saveSettings(next).catch(notify);
   }
   async function createProject() {
     if (!desktop) {
@@ -705,7 +758,7 @@ export default function App() {
     if (b && b.text !== b.savedText) {
       if (
         !(await ask(
-          `Discard unsaved edits in ${filename(path)}? Save with Ctrl+S to keep them.`,
+          `Discard unsaved edits in ${filename(path)}? Save with ${mac ? "⌘S" : "Ctrl+S"} to keep them.`,
         ))
       )
         return;
@@ -761,7 +814,7 @@ export default function App() {
     if (!p) return false;
     if (!desktop) {
       notify(
-        "Compilation runs locally in the Windows desktop app. This browser preview lets you explore the editor.",
+        "Compilation runs locally in the desktop app. This browser preview lets you explore the editor.",
       );
       return false;
     }
@@ -802,6 +855,17 @@ export default function App() {
         return false;
       }
       if (packageFetch.current) await packageFetch.current;
+      // MiKTeX fetches missing files during the build; TeX Live needs them installed first.
+      if (install && setupRef.current.miktex === false) {
+        setFetchingPackages(true);
+        await api
+          .fetchPackages(
+            settings.toolDirectory,
+            options.engine,
+            missingFiles(logRef.current),
+          )
+          .finally(() => setFetchingPackages(false));
+      }
       // Capture before asynchronous saving so edits made during the save mark the PDF stale.
       const serial = editSerial.current;
       await saveAll(false);
@@ -1035,6 +1099,16 @@ export default function App() {
       notify(e);
     }
   }
+  /** Offers the project as a ZIP file in the Mac's share menu, with the latest edits in it. */
+  async function shareProject() {
+    if (!project) return;
+    try {
+      await saveAll(false);
+      await api.share(project.id);
+    } catch (error) {
+      notify(error);
+    }
+  }
   async function exportPdf() {
     if (!project) return;
     try {
@@ -1166,7 +1240,7 @@ export default function App() {
     const what = isFolder ? `the folder ${path} and everything in it` : path;
     if (
       !(await ask(
-        `Move ${what} to the Recycle Bin?${unsaved ? " Unsaved changes in it will be lost." : ""}`,
+        `Move ${what} to the ${trash}?${unsaved ? " Unsaved changes in it will be lost." : ""}`,
       ))
     )
       return;
@@ -1187,7 +1261,7 @@ export default function App() {
         await saveConfig({ root: null });
       if (within(path, folder)) setFolder("");
       await externalChanges();
-      notify(`Moved ${isFolder ? "the folder" : path} to the Recycle Bin.`);
+      notify(`Moved ${isFolder ? "the folder" : path} to the ${trash}.`);
     } catch (e) {
       notify(e);
     }
@@ -1244,10 +1318,124 @@ export default function App() {
     setRecovery([]);
     notify("Recovered edits are open. Review them, then save.");
   }
+  /** Back to the welcome screen, after offering to save. */
+  async function closeProject() {
+    if (!(await safeLeave())) return;
+    updateProject(null);
+    setPdf(null);
+  }
+  /** The Mac's Home button: leaves without questions where the answer is clear. */
+  async function goHome() {
+    try {
+      // Auto compile saves after a pause in typing anyway.
+      if (autoCompile) await saveAll(false);
+    } catch (e) {
+      return notify(e);
+    }
+    // A preview build has no use once its project is closed.
+    if (buildId.current) await cancelBuild();
+    for (let wait = 0; buildId.current && wait < 60; wait++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    await closeProject();
+  }
+  /** Files dropped on the window go into the project; on the home screen they become one. */
+  async function dropped(paths: string[]) {
+    if (projectRef.current) return importPaths(paths);
+    if (/\.zip$/i.test(paths[0])) await importZip(paths[0]);
+    else await loadProject(paths[0]);
+  }
+  function newEntry(kind: "file" | "folder", name: string) {
+    setFileName(`${folder ? `${folder}/` : ""}${name}`);
+    setModal(kind);
+  }
+  function showSideTab(tab: "files" | "outline" | "search") {
+    setSidebar(true);
+    setSideTab(tab);
+  }
+  /** A click in the Mac app's toolbar, or a choice from its menu bar. */
+  function chromeAction(action: string) {
+    const field = document.activeElement;
+    const typing =
+      field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
+    const edit = (command: (view: EditorView) => unknown) => {
+      const view = editor.current;
+      if (!view) return;
+      command(view);
+      view.focus();
+    };
+    switch (action) {
+      case "sidebar":
+        return setSidebar((shown) => !shown);
+      case "write":
+      case "review":
+        return setMode(action);
+      case "layout":
+        return setMode((m) => (m === "write" ? "review" : "write"));
+      case "auto":
+        return setAutoCompile((value) => !value);
+      case "compile":
+        return void (buildStatus === "running" ? cancelBuild() : build());
+      case "compile-now":
+        return void build();
+      case "stop":
+        return void cancelBuild();
+      case "palette":
+        setCommandQuery("");
+        return setModal("commands");
+      case "settings":
+      case "setup":
+      case "help":
+        return setModal(action);
+      case "new-project":
+        return setModal("new");
+      case "open":
+        return void openFolder();
+      case "home":
+      case "close-project":
+        return void goHome();
+      case "import-zip":
+        return void importZip();
+      case "close-tab":
+        // ⌘W closes the nearest thing: a dialog, then the tab, then the window.
+        if (modalRef.current) return setModal(null);
+        return void (activeRef.current
+          ? closeTab(activeRef.current)
+          : getCurrentWindow().close());
+      case "new-file":
+        return newEntry("file", "untitled.tex");
+      case "add-files":
+        return void addFiles();
+      case "save":
+        return void saveAll().catch(notify);
+      case "export":
+        return void exportPdf();
+      case "share":
+        return void shareProject();
+      case "sync":
+        return void syncForward();
+      case "files":
+      case "outline":
+      case "search":
+        return showSideTab(action);
+      case "undo":
+      case "redo":
+        // A text field undoes its own typing; otherwise it's the document's.
+        if (typing) return void document.execCommand(action);
+        return edit(action === "undo" ? undo : redo);
+      case "find":
+        return edit(openSearchPanel);
+      case "bold":
+        return edit(toggleWrap("\\textbf{"));
+      case "italic":
+        return edit(toggleWrap("\\textit{"));
+      case "comment":
+        return edit(toggleComment);
+    }
+  }
   actions.current = {
     build,
     setup: receiveSetup,
-    drop: importPaths,
+    drop: dropped,
     packages: () => ensurePackages(currentDocs()),
     external: externalChanges,
     event: buildEvent,
@@ -1255,12 +1443,18 @@ export default function App() {
     open: openFolder,
     safeLeave,
     sync: syncForward,
+    chrome: chromeAction,
   };
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    persist("theme", theme);
-  }, [theme]);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }, [dark]);
+  useEffect(() => persist("theme", theme), [theme]);
+  useEffect(() => {
+    const follow = () => setSystemDark(darkMode.matches);
+    darkMode.addEventListener("change", follow);
+    return () => darkMode.removeEventListener("change", follow);
+  }, []);
   useEffect(() => {
     persist("mode", mode);
   }, [mode]);
@@ -1303,6 +1497,7 @@ export default function App() {
           ...setupRef.current,
           distribution: status.distribution ?? undefined,
           miktex: status.miktex,
+          installs: status.installs,
         };
         if (status.complete) updateSetup({ ...known, status: "ready" });
         else if (status.running)
@@ -1332,10 +1527,11 @@ export default function App() {
     };
     void api.onBuild((e) => void actions.current.event(e)).then(keep);
     void api.onSetup((e) => actions.current.setup(e)).then(keep);
-    // Files dragged in from Explorer are copied into the project.
+    if (mac) void api.onChrome((action) => actions.current.chrome(action)).then(keep);
+    // Files dragged in from Explorer or the Finder are copied into the project.
     void getCurrentWebview()
       .onDragDropEvent(({ payload }) => {
-        if (!projectRef.current) return;
+        if (!projectRef.current && !mac) return;
         if (payload.type === "enter" || payload.type === "over") setDropping(true);
         else setDropping(false);
         if (payload.type === "drop") void actions.current.drop(payload.paths);
@@ -1367,7 +1563,8 @@ export default function App() {
   }, []);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
+      // On a Mac, Control belongs to text editing (⌃K, ⌃A) and ⌃⌘S to the menu bar.
+      if (mac ? !e.metaKey || e.ctrlKey : !(e.ctrlKey || e.metaKey)) return;
       // Ctrl+B without Shift belongs to the editor (bold), as in Overleaf.
       const sidebarKey = e.key.toLowerCase() === "b" && e.shiftKey;
       if (
@@ -1451,10 +1648,7 @@ export default function App() {
     {
       label: "Search project",
       hint: "",
-      run: () => {
-        setSidebar(true);
-        setSideTab("search");
-      },
+      run: () => showSideTab("search"),
     },
     {
       label: "Settings",
@@ -1470,9 +1664,15 @@ export default function App() {
       },
     },
     {
-      label: theme === "light" ? "Use graphite theme" : "Use paper theme",
+      label: mac
+        ? dark
+          ? "Use light appearance"
+          : "Use dark appearance"
+        : dark
+          ? "Use paper theme"
+          : "Use graphite theme",
       hint: "",
-      run: () => setTheme((t) => (t === "light" ? "dark" : "light")),
+      run: () => setTheme(dark ? "light" : "dark"),
     },
     ...(project?.files
       .filter((f) => f.editable)
@@ -1485,19 +1685,49 @@ export default function App() {
   const setupPercent = Math.round(setupProgress(setup) * 100);
   const setupStopped =
     setup.status === "failed" && setup.failure?.problem === "cancelled";
+  const setupLabel =
+    setup.status === "running"
+      ? `Setting up LaTeX ${setupPercent}%`
+      : setup.status === "failed"
+        ? setupStopped
+          ? "Set up LaTeX"
+          : "Finish LaTeX setup"
+        : null;
+  // The Mac window's title, toolbar and menus show the same state as this page.
+  const chrome = JSON.stringify({
+    project: project?.name ?? null,
+    file: project && active ? filename(active) : "",
+    edited: Boolean(project) && dirty,
+    // The home screen always has one, with its ways to add a project.
+    sidebar: project ? sidebar : true,
+    write: mode === "write",
+    autoCompile,
+    building: buildStatus === "running",
+    hasPdf: Boolean(pdf),
+    setup: modal === "setup" ? null : setupLabel,
+    theme: theme === "system" ? null : theme,
+  });
+  useEffect(() => {
+    if (mac) void api.setChrome(JSON.parse(chrome)).catch(notify);
+  }, [chrome, notify]);
   const openUrl = (url: string) => {
     if (desktop) void openUrlInBrowser(url).catch(notify);
     else window.open(url, "_blank", "noopener,noreferrer");
   };
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell ${project ? "has-project" : ""} ${(project ? sidebar : mac) ? "with-sidebar" : ""}`}
+    >
+      {/* The Mac app's toolbar is native; this only leaves room for it. */}
+      {mac && <div className="toolbar-space" />}
+      {!mac && (
       <header className={`topbar ${project ? "has-project" : ""}`}>
         <div className="topbar-start">
           {project && (
             <button
               className="icon-button"
               aria-label="Toggle sidebar"
-              title="Toggle sidebar · Ctrl Shift B"
+              title={`Toggle sidebar · ${keys("Ctrl Shift B")}`}
               onClick={() => setSidebar((v) => !v)}
             >
               {sidebar ? (
@@ -1511,14 +1741,7 @@ export default function App() {
             className="brand"
             aria-label="localTEX home"
             title="Home"
-            onClick={() =>
-              void safeLeave().then((ok) => {
-                if (ok) {
-                  updateProject(null);
-                  setPdf(null);
-                }
-              })
-            }
+            onClick={() => void closeProject()}
           >
             <span className="brand-mark">
               l<span>τ</span>
@@ -1578,11 +1801,7 @@ export default function App() {
                   <TriangleAlert size={15} />
                 )}
                 <span className="pill-label">
-                  {setup.status === "running"
-                    ? `Setting up LaTeX ${setupPercent}%`
-                    : setupStopped
-                      ? "Set up LaTeX"
-                      : "Finish LaTeX setup"}
+                  {setupLabel}
                 </span>
               </button>
             )}
@@ -1600,7 +1819,7 @@ export default function App() {
               </button>
               <button
                 className="icon-button"
-                title="Save all · Ctrl S"
+                title={`Save all · ${keys("Ctrl S")}`}
                 aria-label="Save all"
                 onClick={() => void saveAll().catch(notify)}
               >
@@ -1629,7 +1848,7 @@ export default function App() {
                   onClick={() => void build()}
                 >
                   <Play size={15} fill="currentColor" /> Compile{" "}
-                  <kbd>Ctrl ↵</kbd>
+                  <kbd>{keys("Ctrl ↵")}</kbd>
                 </button>
               )}
               <span className="topbar-divider" />
@@ -1638,7 +1857,7 @@ export default function App() {
           <button
             className="icon-button hide-compact"
             aria-label="Command palette"
-            title="Command palette · Ctrl K"
+            title={`Command palette · ${keys("Ctrl K")}`}
             onClick={() => {
               setCommandQuery("");
               setModal("commands");
@@ -1649,10 +1868,10 @@ export default function App() {
           <button
             className="icon-button"
             aria-label="Toggle theme"
-            title={theme === "light" ? "Use graphite theme" : "Use paper theme"}
-            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            title={dark ? "Use paper theme" : "Use graphite theme"}
+            onClick={() => setTheme(dark ? "light" : "dark")}
           >
-            {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+            {dark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
           <button
             className="icon-button"
@@ -1664,7 +1883,20 @@ export default function App() {
           </button>
         </div>
       </header>
-      {!project ? (
+      )}
+      {!project && mac ? (
+        <Home
+          recent={settings.recent}
+          opened={settings.opened ?? {}}
+          onOpen={(path) => void loadProject(path)}
+          onNew={() => setModal("new")}
+          onImport={() => void importZip()}
+          onOpenFolder={() => void openFolder()}
+          onReveal={(path) => void revealItemInDir(path).catch(notify)}
+          onRemove={(path) => void forgetProject(path)}
+          onHelp={() => setModal("help")}
+        />
+      ) : !project ? (
         <main className="welcome">
           <div className="welcome-main">
             <div className="welcome-intro">
@@ -1852,10 +2084,7 @@ export default function App() {
                             className="icon-button"
                             aria-label="New file"
                             title={`New file in ${folder || "the project"}`}
-                            onClick={() => {
-                              setFileName(`${folder ? `${folder}/` : ""}untitled.tex`);
-                              setModal("file");
-                            }}
+                            onClick={() => newEntry("file", "untitled.tex")}
                           >
                             <FilePlus2 size={17} />
                           </button>
@@ -1863,17 +2092,14 @@ export default function App() {
                             className="icon-button"
                             aria-label="New folder"
                             title={`New folder in ${folder || "the project"}`}
-                            onClick={() => {
-                              setFileName(`${folder ? `${folder}/` : ""}figures`);
-                              setModal("folder");
-                            }}
+                            onClick={() => newEntry("folder", "figures")}
                           >
                             <FolderPlus size={17} />
                           </button>
                           <button
                             className="icon-button"
                             aria-label="Add files"
-                            title={`Add files to ${folder || "the project"}. You can also drag them in from Explorer.`}
+                            title={`Add files to ${folder || "the project"}. You can also drag them in from ${mac ? "the Finder" : fileManager}.`}
                             onClick={() => void addFiles()}
                           >
                             <Upload size={16} />
@@ -1972,15 +2198,7 @@ export default function App() {
                           title={path}
                         >
                           <button onClick={() => selectActive(path)}>
-                            {previewable(path) ? (
-                              <Image size={15} className="tree-icon" />
-                            ) : (
-                              <span
-                                className={`file-glyph ${path.endsWith(".bib") ? "bib" : ""}`}
-                              >
-                                {path.endsWith(".bib") ? "B" : "T"}
-                              </span>
-                            )}
+                            <FileGlyph path={path} />
                             {filename(path)}
                             {buffers.current.get(path)?.text !==
                               buffers.current.get(path)?.savedText && (
@@ -2000,10 +2218,7 @@ export default function App() {
                         className="icon-button tab-plus"
                         aria-label="Create file"
                         title="New file"
-                        onClick={() => {
-                          setFileName(`${folder ? `${folder}/` : ""}untitled.tex`);
-                          setModal("file");
-                        }}
+                        onClick={() => newEntry("file", "untitled.tex")}
                       >
                         <Plus size={17} />
                       </button>
@@ -2011,7 +2226,7 @@ export default function App() {
                     <button
                       className="pane-action"
                       aria-label="Jump to PDF"
-                      title="Jump to PDF · Ctrl Shift L"
+                      title={`Jump to PDF · ${keys("Ctrl Shift L")}`}
                       disabled={!pdf || !buffer}
                       onClick={() => void syncForward()}
                     >
@@ -2195,10 +2410,10 @@ export default function App() {
                       <span>
                         <strong>{missing.join(", ")}</strong>{" "}
                         {missing.length === 1 ? "isn’t" : "aren’t"} installed.
-                        {setup.miktex === false &&
-                          " Install the package with TeX Live Manager, then compile again."}
+                        {setup.installs === false &&
+                          ` Install the package with TeX Live ${mac ? "Utility" : "Manager"}, then compile again.`}
                       </span>
-                      {setup.miktex !== false && (
+                      {setup.installs !== false && (
                         <button
                           className="button primary small"
                           onClick={() => void build(false, true)}
@@ -2317,11 +2532,19 @@ export default function App() {
           </footer>
         </>
       )}
-      {dropping && project && (
+      {dropping && (
         <div className="drop-overlay" aria-hidden="true">
           <Upload size={28} />
-          <strong>Drop to add files to {folder || project.name}</strong>
-          <span>They are copied into the project folder.</span>
+          <strong>
+            {project
+              ? `Drop to add files to ${folder || project.name}`
+              : "Drop a ZIP file or a project folder"}
+          </strong>
+          <span>
+            {project
+              ? "They are copied into the project folder."
+              : "A ZIP file is unpacked into a new project."}
+          </span>
         </div>
       )}
       {busy && (
@@ -2512,23 +2735,36 @@ export default function App() {
           <div className="settings-body">
             <section>
               <h3>Workspace</h3>
+<div className="setting-group">
               <div className="setting-row">
                 <div>
                   <strong>Appearance</strong>
-                  <p>A paper canvas or a quieter graphite workspace.</p>
+                  <p>
+                    {mac
+                      ? "Match your Mac, or keep localTEX light or dark."
+                      : "A paper canvas or a quieter graphite workspace."}
+                  </p>
                 </div>
                 <div className="segmented">
+                  {mac && (
+                    <button
+                      className={theme === "system" ? "active" : ""}
+                      onClick={() => setTheme("system")}
+                    >
+                      Auto
+                    </button>
+                  )}
                   <button
                     className={theme === "light" ? "active" : ""}
                     onClick={() => setTheme("light")}
                   >
-                    <Sun size={16} /> Paper
+                    <Sun size={16} /> {mac ? "Light" : "Paper"}
                   </button>
                   <button
                     className={theme === "dark" ? "active" : ""}
                     onClick={() => setTheme("dark")}
                   >
-                    <Moon size={16} /> Graphite
+                    <Moon size={16} /> {mac ? "Dark" : "Graphite"}
                   </button>
                 </div>
               </div>
@@ -2551,8 +2787,11 @@ export default function App() {
                   <strong>Check spelling</strong>
                   <p>
                     Underlines misspelled words in your text, not in commands,
-                    math or labels. Uses the languages installed in Windows;
-                    right-click a word for suggestions.
+                    math or labels. Uses{" "}
+                    {mac
+                      ? "your Mac’s dictionaries"
+                      : "the languages installed in Windows"}
+                    ; right-click a word for suggestions.
                   </p>
                 </div>
                 <input
@@ -2576,10 +2815,12 @@ export default function App() {
                   </select>
                 </label>
               )}
-            </section>
+            </div>
+</section>
             {project && (
               <section>
                 <h3>Project</h3>
+<div className="setting-group">
                 <label className="field-label horizontal">
                   <span>Root document</span>
                   <select
@@ -2669,10 +2910,12 @@ export default function App() {
                     />
                   </label>
                 )}
-              </section>
+              </div>
+</section>
             )}
             <section>
               <h3>LaTeX</h3>
+<div className="setting-group">
               <div className={`setup-summary ${setup.status}`}>
                 <span className="setup-dot" aria-hidden="true" />
                 <div>
@@ -2719,7 +2962,7 @@ export default function App() {
                   <strong>Download missing packages automatically</strong>
                   <p>
                     When a document loads a package that isn’t installed,
-                    MiKTeX downloads it in the background as soon as you open
+                    localTEX downloads it in the background as soon as you open
                     or save the file, before you compile. Builds can also
                     fetch anything still missing. When this is off, localTEX
                     asks first.
@@ -2734,13 +2977,17 @@ export default function App() {
               <label className="field-label">
                 LaTeX folder{" "}
                 <span className="optional">
-                  Optional. Leave empty to use the folders on your PATH.
+                  Optional. Leave empty to find it automatically.
                 </span>
                 <div className="input-with-button">
                   <input
                     value={toolDir}
                     onChange={(e) => setToolDir(e.target.value)}
-                    placeholder="e.g. C:\Program Files\MiKTeX\miktex\bin\x64"
+                    placeholder={
+                      mac
+                        ? "e.g. /Library/TeX/texbin"
+                        : "e.g. C:\\Program Files\\MiKTeX\\miktex\\bin\\x64"
+                    }
                   />
                   <button
                     className="icon-button"
@@ -2803,11 +3050,17 @@ export default function App() {
                 </div>
               )}
               <div className="setup-links">
-                {[
-                  ["Install MiKTeX", "https://miktex.org/download"],
-                  ["Install TeX Live", "https://tug.org/texlive/"],
-                  ["Install Perl", "https://strawberryperl.com/"],
-                ].map(([label, url]) => (
+                {(mac
+                  ? [
+                      ["Install MacTeX", latexDownload.url],
+                      ["Install TinyTeX", "https://yihui.org/tinytex/"],
+                    ]
+                  : [
+                      ["Install MiKTeX", latexDownload.url],
+                      ["Install TeX Live", "https://tug.org/texlive/"],
+                      ["Install Perl", "https://strawberryperl.com/"],
+                    ]
+                ).map(([label, url]) => (
                   <button
                     className="text-button"
                     key={label}
@@ -2817,7 +3070,8 @@ export default function App() {
                   </button>
                 ))}
               </div>
-            </section>
+            </div>
+</section>
             <div className="privacy-note">
               <ShieldCheck size={20} />
               <div>
@@ -2872,7 +3126,7 @@ export default function App() {
                   }}
                 >
                   <span>{c.label}</span>
-                  {c.hint && <kbd>{c.hint}</kbd>}
+                  {c.hint && <kbd>{keys(c.hint)}</kbd>}
                 </button>
               ))}
           </div>
@@ -2902,7 +3156,7 @@ export default function App() {
             ].map(([label, key]) => (
               <div key={label}>
                 <span>{label}</span>
-                <kbd>{key}</kbd>
+                <kbd>{keys(key)}</kbd>
               </div>
             ))}
           </div>

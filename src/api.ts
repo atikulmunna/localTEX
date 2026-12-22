@@ -112,6 +112,19 @@ export const api = {
     listen<BuildEvent>("build-event", (e) => handler(e.payload)),
   onSetup: (handler: (event: SetupEvent) => void) =>
     listen<SetupEvent>("setup-event", (e) => handler(e.payload)),
+  /** Mac only: what the native title, toolbar and menus should show. */
+  setChrome: (chrome: unknown) => invoke<void>("set_chrome", { chrome }),
+  /** Mac only: unpacks a ZIP file into a new project folder in `parent`. */
+  importZip: (zip: string, parent: string) =>
+    invoke<string>("import_zip", { zip, parent }),
+  /** When a project's own files last changed; null when its folder is gone. */
+  lastModified: (directory: string) =>
+    invoke<number | null>("last_modified", { directory }),
+  /** Mac only: packs the saved project into a ZIP file and opens the share menu. */
+  share: (projectId: string) => invoke<void>("share_project", { projectId }),
+  /** Mac only: a toolbar click or menu choice, by name. */
+  onChrome: (handler: (action: string) => void) =>
+    listen<string>("chrome-action", (e) => handler(e.payload)),
   onFiles: (handler: (event: { projectId: string; paths: string[] }) => void) =>
     listen<{ projectId: string; paths: string[] }>("files-changed", (e) =>
       handler(e.payload),

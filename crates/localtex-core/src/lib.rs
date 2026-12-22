@@ -5,4 +5,5 @@ pub mod process;
 pub mod process_job;
 pub mod setup;
 pub mod templates;
+pub mod texlive;
 pub mod workspace;

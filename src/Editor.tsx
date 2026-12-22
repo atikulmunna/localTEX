@@ -69,7 +69,7 @@ const latexFolding = foldService.of((state, from) => {
   return end ? { from: start.to, to: state.doc.line(end.line).from + end.column } : null;
 });
 
-// The system spell checker (Windows, through WebView2) checks the editor's text. LaTeX
+// The system spell checker (Windows or macOS) checks the editor's text. LaTeX
 // commands, math, labels and paths are marked so it underlines only prose.
 const notProse = Decoration.mark({ attributes: { spellcheck: "false" } });
 // Very large files are scanned around the visible lines only, to keep typing fast.
@@ -92,7 +92,7 @@ function proseMarks(view: EditorView, ranges: [number, number][]) {
       builder.add(from, to, notProse);
   return builder.finish();
 }
-// The browser preview has no Windows checker; there the browser's own one checks typing.
+// The browser preview has no system checker; there the browser's own one checks typing.
 const browserSpellChecking = [
   EditorView.contentAttributes.of({ spellcheck: "true" }),
   ViewPlugin.fromClass(
@@ -213,7 +213,7 @@ const theme = EditorView.theme({
     fontSize: "14px",
   },
   ".cm-scroller": {
-    fontFamily: '"IBM Plex Mono", monospace',
+    fontFamily: "var(--font-mono)",
     lineHeight: "1.75",
     overflow: "auto",
   },
@@ -264,7 +264,7 @@ const theme = EditorView.theme({
     overflow: "hidden",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": {
-    fontFamily: '"IBM Plex Mono", monospace',
+    fontFamily: "var(--font-mono)",
     fontSize: "13px",
   },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "4px 10px" },
@@ -326,7 +326,8 @@ export function Editor({
         lintGutter(),
         history(),
         drawSelection(),
-        // Ctrl+click adds a cursor, Alt+drag selects a column, Ctrl+D adds the next match.
+        // Ctrl+click adds a cursor, Alt+drag selects a column, Ctrl+D adds the next match
+        // (⌘-click, ⌥-drag and ⌘D on a Mac).
         EditorState.allowMultipleSelections.of(true),
         rectangularSelection(),
         crosshairCursor(),

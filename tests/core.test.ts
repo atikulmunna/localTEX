@@ -18,6 +18,7 @@ import {
   syncFields,
 } from "../src/core.ts";
 import type { DocumentFile, Project } from "../src/types.ts";
+import { timeAgo } from "../src/time.ts";
 import { SerialQueue } from '../src/serial.ts';
 import {
   applySetupEvent,
@@ -471,4 +472,16 @@ test("the packages and classes a project loads are found, except its own files",
     "graphicx.sty",
     "tikz.sty",
   ]);
+});
+test("the project list shows recent times in words and older ones as dates", () => {
+  const now = Date.UTC(2026, 11, 22, 12);
+  const ago = (seconds: number) => timeAgo(now - seconds * 1000, now);
+  assert.equal(ago(20), "just now");
+  assert.equal(ago(61), "1 minute ago");
+  assert.equal(ago(3 * 3600), "3 hours ago");
+  assert.equal(ago(30 * 3600), "yesterday");
+  assert.equal(ago(5 * 86400), "5 days ago");
+  assert.equal(ago(100 * 86400), "Sep 13, 2026");
+  // A clock that is slightly behind the file system's never shows the future.
+  assert.equal(ago(-5), "just now");
 });

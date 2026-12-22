@@ -1,11 +1,13 @@
 use crate::encoding;
 pub use crate::paths::safe_path;
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::Path};
-use walkdir::WalkDir;
+use std::{fs, io::Write, path::Path, time::SystemTime};
+use walkdir::{DirEntry, WalkDir};
 
 pub type Result<T> = std::result::Result<T, String>;
 pub const MAX_TEXT: u64 = 8 * 1024 * 1024;
+/// The most files a project folder may hold.
+const MAX_FILES: usize = 20_000;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -142,6 +144,10 @@ const BUILD_OUTPUTS: &[&str] = &[
     // pdfLaTeX's conversion of an EPS figure, written beside the figure.
     "-eps-converted-to.pdf",
 ];
+/// Folder settings and resource forks the Finder leaves in folders and in zip files.
+fn finder_file(name: &str) -> bool {
+    name == ".DS_Store" || name.starts_with("._")
+}
 fn build_output(name: &str) -> bool {
     let name = name.to_lowercase();
     BUILD_OUTPUTS.iter().any(|suffix| name.ends_with(suffix))
@@ -232,19 +238,38 @@ pub fn save(root: &Path, doc: &Document) -> Result<String> {
     atomic_write(&path, &bytes)?;
     Ok(hash(&bytes))
 }
+/// Whether an entry belongs to the project's source, or is a folder that may hold some.
+fn project_entry(e: &DirEntry) -> bool {
+    let name = e.file_name().to_str().unwrap_or("");
+    // Hidden folders (.git, .localtex, .vscode) and minted caches are not project source.
+    let hidden_folder =
+        e.file_type().is_dir() && (name.starts_with('.') || name.starts_with("_minted"));
+    e.depth() == 0 || !(hidden_folder || matches!(name, "node_modules" | "target"))
+}
+/// When a project's own files last changed; compiling it doesn't count. None if the folder
+/// is gone.
+pub fn last_modified(root: &Path) -> Option<SystemTime> {
+    let folder = fs::metadata(root).ok().filter(|m| m.is_dir())?;
+    WalkDir::new(root)
+        .into_iter()
+        .filter_entry(project_entry)
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy();
+            e.file_type().is_file() && !build_output(&name) && !finder_file(&name)
+        })
+        .take(MAX_FILES)
+        .filter_map(|e| e.metadata().ok()?.modified().ok())
+        .max()
+        .or_else(|| folder.modified().ok())
+}
 pub fn inspect(root: &Path) -> Result<Project> {
     let mut files = Vec::new();
     let mut roots = Vec::new();
     let entries = WalkDir::new(root)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| {
-            let name = e.file_name().to_str().unwrap_or("");
-            // Hidden folders (.git, .localtex, .vscode) and minted caches are not project source.
-            let hidden_folder =
-                e.file_type().is_dir() && (name.starts_with('.') || name.starts_with("_minted"));
-            e.depth() == 0 || !(hidden_folder || matches!(name, "node_modules" | "target"))
-        });
+        .filter_entry(project_entry);
     let mut folders = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -253,10 +278,11 @@ pub fn inspect(root: &Path) -> Result<Project> {
             folders.push(relative(root, entry.path()));
             continue;
         }
-        if !entry.file_type().is_file() || build_output(&entry.file_name().to_string_lossy()) {
+        let file_name = entry.file_name().to_string_lossy();
+        if !entry.file_type().is_file() || build_output(&file_name) || finder_file(&file_name) {
             continue;
         }
-        if files.len() >= 20000 {
+        if files.len() >= MAX_FILES {
             return Err(
                 "This folder contains more than 20,000 files. Open a narrower project folder."
                     .into(),
@@ -319,7 +345,7 @@ pub fn create_folder(root: &Path, name: &str) -> Result<()> {
         _ => e.to_string(),
     })
 }
-/// Moves a project file or folder to the Recycle Bin.
+/// Moves a project file or folder to the Recycle Bin or Trash.
 pub fn remove(root: &Path, name: &str) -> Result<()> {
     let path = safe_path(root, name, true)?;
     crate::paths::recycle(&path).map_err(|e| e.to_string())
@@ -446,6 +472,25 @@ mod tests {
         );
     }
     #[test]
+    fn a_project_is_as_new_as_its_latest_source_file() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().join("paper");
+        fs::create_dir_all(root.join("chapters")).unwrap();
+        fs::create_dir_all(root.join(".localtex/build")).unwrap();
+        let day = |n: u64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(n * 86400);
+        for (name, modified) in [
+            ("main.tex", day(10)),
+            ("chapters/one.tex", day(20)),
+            ("main.aux", day(30)),
+            (".localtex/build/main.pdf", day(40)),
+        ] {
+            let file = fs::File::create(root.join(name)).unwrap();
+            file.set_modified(modified).unwrap();
+        }
+        assert_eq!(last_modified(&root), Some(day(20)));
+        assert_eq!(last_modified(&temporary.path().join("moved")), None);
+    }
+    #[test]
     fn projects_from_other_editors_open_cleanly() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
@@ -462,6 +507,8 @@ mod tests {
             "main.fdb_latexmk",
             "main.bbl",
             "logo-eps-converted-to.pdf",
+            ".DS_Store",
+            "._main.tex",
         ] {
             fs::write(root.join(leftover), "").unwrap();
         }
@@ -548,7 +595,7 @@ mod tests {
         assert_eq!(project.files.len(), 2);
     }
     #[test]
-    #[ignore = "Moves a file to the real Recycle Bin"]
+    #[ignore = "Moves a file to the real Recycle Bin or Trash"]
     fn removing_moves_to_the_recycle_bin() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();

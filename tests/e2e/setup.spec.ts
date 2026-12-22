@@ -39,7 +39,7 @@ test("first launch sets up LaTeX in a dialog that can keep running in the backgr
   await send(page, {
     kind: "finished",
     success: true,
-    outcome: { distribution: "MiKTeX 26.5", miktex: true, installed: ["pgfplots"] },
+    outcome: { distribution: "MiKTeX 26.5", miktex: true, installs: true, installed: ["pgfplots"] },
   });
   await expect.poll(async () => (await recorded(page)).builds.length).toBe(1);
   await expect(page.getByRole("status")).toContainText("LaTeX is ready");

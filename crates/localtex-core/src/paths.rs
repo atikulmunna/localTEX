@@ -194,7 +194,22 @@ pub fn recycle(path: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
-#[cfg(not(windows))]
+/// Moves a file or folder to the Trash, so a deletion can be undone from the Finder. A
+/// volume without a Trash reports an error; nothing is ever deleted outright.
+#[cfg(target_os = "macos")]
+pub fn recycle(path: &Path) -> std::io::Result<()> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| {
+            std::io::Error::other(format!(
+                "macOS could not move it to the Trash: {}",
+                e.localizedDescription()
+            ))
+        })
+}
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn recycle(path: &Path) -> std::io::Result<()> {
     if path.is_dir() {
         std::fs::remove_dir_all(path)

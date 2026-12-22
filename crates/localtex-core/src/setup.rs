@@ -1,6 +1,6 @@
-//! First-run LaTeX setup: find the toolchain, install the common MiKTeX packages,
-//! then compile sample documents so MiKTeX can fetch the files those packages load.
-use crate::{paths, process, workspace::Result};
+//! First-run LaTeX setup: find the toolchain, install the common packages, then compile
+//! sample documents, which also lets MiKTeX fetch the files those packages load.
+use crate::{paths, process, texlive, workspace::Result};
 use serde::Serialize;
 use std::{
     collections::HashSet,
@@ -33,6 +33,7 @@ pub const COMMON_PACKAGES: &[&str] = &[
     "setspace",
     "natbib",
     "biblatex",
+    #[cfg(windows)]
     "biber-windows-x64",
     "fontspec",
     "unicode-math",
@@ -133,6 +134,8 @@ pub struct Failure {
 pub struct Outcome {
     pub distribution: String,
     pub miktex: bool,
+    /// Whether localTEX can install packages into this distribution.
+    pub installs: bool,
     pub installed: Vec<String>,
 }
 
@@ -150,6 +153,7 @@ pub fn run(
         &mut |command, timeout, on_line| {
             process::output_streaming(command, timeout, 64 * 1024, cancelled, on_line)
         },
+        &|| texlive::available(directory),
         cancelled,
         report,
     )
@@ -218,6 +222,8 @@ fn loaded_file(line: &str) -> Option<&str> {
 fn run_with(
     directory: &Option<String>,
     exec: &mut Exec,
+    // Whether tlmgr can install into this TeX Live; asked only when it is one.
+    tlmgr: &dyn Fn() -> bool,
     cancelled: &AtomicBool,
     report: &mut dyn FnMut(Event),
 ) -> std::result::Result<Outcome, Failure> {
@@ -232,7 +238,11 @@ fn run_with(
     report(Event::Step {
         step: Step::Tools,
         state: StepState::Running,
-        text: "Looking for LaTeX on this PC".into(),
+        text: if cfg!(target_os = "macos") {
+            "Looking for LaTeX on this Mac".into()
+        } else {
+            "Looking for LaTeX on this PC".into()
+        },
     });
     let mut version = tool("pdflatex");
     version.arg("--version");
@@ -243,14 +253,14 @@ fn run_with(
             return Err(fail(
                 Step::Tools,
                 Problem::MissingTex,
-                format!("pdfLaTeX did not start. Finish installing MiKTeX, then try again.\n{}", tail(&text, 1500)),
+                format!("pdfLaTeX did not start. Finish installing {}, then try again.\n{}", process::SUGGESTED_TEX, tail(&text, 1500)),
             ))
         }
         Err(e) => {
             return Err(fail(
                 Step::Tools,
                 Problem::MissingTex,
-                format!("LaTeX isn't installed, or localTEX can't find it. Install MiKTeX, then try again.\n{e}"),
+                format!("LaTeX isn't installed, or localTEX can't find it. Install {}, then try again.\n{e}", process::SUGGESTED_TEX),
             ))
         }
     };
@@ -294,7 +304,10 @@ fn run_with(
         return Err(stopped(Step::Packages));
     }
     let mut installed = Vec::new();
-    if !miktex {
+    let installs = miktex || tlmgr();
+    if installs && !miktex {
+        installed = tex_live_packages(directory, exec, report)?;
+    } else if !miktex {
         report(Event::Step {
             step: Step::Packages,
             state: StepState::Skipped,
@@ -428,7 +441,7 @@ fn run_with(
                     if miktex { Problem::Download } else { Problem::Sample },
                     match (missing_file(&text), miktex) {
                         (Some(file), true) => format!("MiKTeX couldn't download {file}. Check your internet connection, then try again."),
-                        (Some(file), false) => format!("{file} is missing. Install it with TeX Live Manager, then try again."),
+                        (Some(file), false) => format!("{file} is missing. Install it with {}, then try again.", process::TEX_LIVE_MANAGER),
                         (None, _) => format!("The sample document didn't compile.\n{}", tail(&text, 1500)),
                     },
                 ))
@@ -449,8 +462,94 @@ fn run_with(
     Ok(Outcome {
         distribution,
         miktex,
+        installs,
         installed,
     })
+}
+
+/// Step 2 for a TeX Live the user can write to: tlmgr installs what is missing in one go.
+fn tex_live_packages(
+    directory: &Option<String>,
+    exec: &mut Exec,
+    report: &mut dyn FnMut(Event),
+) -> std::result::Result<Vec<String>, Failure> {
+    let step = Step::Packages;
+    report(Event::Step {
+        step,
+        state: StepState::Running,
+        text: "Checking which common packages are installed".into(),
+    });
+    let is_stop = |error: &str| error == process::CANCELLED;
+    let mut present = HashSet::new();
+    match exec(
+        texlive::list_installed(directory),
+        Duration::from_secs(120),
+        &mut |line| {
+            present.insert(line.trim().to_string());
+        },
+    ) {
+        Ok((true, _)) => {}
+        Err(e) if is_stop(&e) => return Err(stopped(step)),
+        Ok((false, text)) | Err(text) => {
+            return Err(fail(
+                step,
+                Problem::PackageManager,
+                format!(
+                    "TeX Live couldn't list its packages.\n{}",
+                    tail(&text, 1500)
+                ),
+            ))
+        }
+    }
+    let missing: Vec<&str> = texlive::COMMON_PACKAGES
+        .iter()
+        .copied()
+        .filter(|name| !present.contains(*name))
+        .collect();
+    if !missing.is_empty() {
+        report(Event::Progress {
+            step,
+            done: 0,
+            total: missing.len(),
+            text: "Contacting TeX Live’s package server".into(),
+        });
+        let install = texlive::install(directory, &missing);
+        match exec(install, Duration::from_secs(30 * 60), &mut |line| {
+            report(Event::Line { text: line.into() });
+            // tlmgr also counts the packages these depend on, so its total is larger.
+            if let Some((done, total, package)) = texlive::progress(line) {
+                report(Event::Progress {
+                    step,
+                    done: done.saturating_sub(1),
+                    total,
+                    text: format!("Installing {package}"),
+                });
+            }
+        }) {
+            Ok((true, _)) => {}
+            Err(e) if is_stop(&e) => return Err(stopped(step)),
+            Ok((false, text)) | Err(text) => {
+                return Err(fail(
+                    step,
+                    Problem::Download,
+                    format!("Couldn't install the common packages. Check your internet connection, then try again.\n{}", tail(&text, 1500)),
+                ))
+            }
+        }
+    }
+    report(Event::Step {
+        step,
+        state: StepState::Done,
+        text: match missing.len() {
+            0 => format!(
+                "All {} common packages were already installed",
+                texlive::COMMON_PACKAGES.len()
+            ),
+            1 => "Installed 1 package".into(),
+            n => format!("Installed {n} packages"),
+        },
+    });
+    Ok(missing.into_iter().map(String::from).collect())
 }
 
 #[cfg(test)]
@@ -513,6 +612,7 @@ mod tests {
         let outcome = run_with(
             &None,
             &mut miktex(&["kvsetkeys"], &mut calls),
+            &|| false,
             &flag,
             &mut |e| events.push(e),
         )
@@ -564,7 +664,13 @@ mod tests {
     fn installed_packages_are_not_downloaded_again() {
         let mut calls = Vec::new();
         let flag = AtomicBool::new(false);
-        let outcome = run_with(&None, &mut miktex(&[], &mut calls), &flag, &mut |_| {}).unwrap();
+        let outcome = run_with(
+            &None,
+            &mut miktex(&[], &mut calls),
+            &|| false,
+            &flag,
+            &mut |_| {},
+        ).unwrap();
         assert!(outcome.installed.is_empty());
         assert!(!calls
             .iter()
@@ -581,6 +687,7 @@ mod tests {
                 calls += 1;
                 Err("program not found".into())
             },
+            &|| false,
             &flag,
             &mut |_| {},
         )
@@ -601,6 +708,7 @@ mod tests {
                 "pdflatex" => Ok((true, "MiKTeX-pdfTeX 4.27 (MiKTeX 26.5)".into())),
                 _ => Ok((false, "perl: not found".into())),
             },
+            &|| false,
             &flag,
             &mut |_| {},
         )
@@ -626,6 +734,7 @@ mod tests {
                     _ => Ok((true, String::new())),
                 }
             },
+            &|| false,
             &flag,
             &mut |_| {},
         )
@@ -657,6 +766,7 @@ mod tests {
                 std::fs::write(working.join(file.with_extension("pdf")), b"PDF").unwrap();
                 Ok((true, String::new()))
             },
+            &|| false,
             &flag,
             &mut |e| events.push(e),
         )
@@ -675,11 +785,60 @@ mod tests {
     }
 
     #[test]
+    fn a_writable_tex_live_gets_the_missing_packages_from_tlmgr() {
+        let flag = AtomicBool::new(false);
+        let mut installs = Vec::new();
+        let mut events = Vec::new();
+        let outcome = run_with(
+            &None,
+            &mut |command, _, on_line| {
+                let call = args(&command);
+                match (program(&command).as_str(), call[0].as_str()) {
+                    (_, "--version") => Ok((true, "pdfTeX 3.14 (TeX Live 2026)".into())),
+                    ("tlmgr", "info") => {
+                        for package in texlive::COMMON_PACKAGES {
+                            if !["siunitx", "synctex"].contains(package) {
+                                on_line(package);
+                            }
+                        }
+                        Ok((true, String::new()))
+                    }
+                    ("tlmgr", "install") => {
+                        installs.push(call[1..].to_vec());
+                        on_line("[1/3, ??:??/??:??] install: siunitx [512k]");
+                        Ok((true, String::new()))
+                    }
+                    _ => {
+                        let file = std::path::Path::new(call.last().unwrap());
+                        let working = command.get_current_dir().unwrap();
+                        std::fs::write(working.join(file.with_extension("pdf")), b"PDF").unwrap();
+                        Ok((true, String::new()))
+                    }
+                }
+            },
+            &|| true,
+            &flag,
+            &mut |e| events.push(e),
+        )
+        .unwrap();
+        assert!(outcome.installs && !outcome.miktex);
+        assert_eq!(outcome.installed, ["siunitx", "synctex"]);
+        assert_eq!(installs, [["siunitx", "synctex"]]);
+        assert!(events.contains(&Event::Progress {
+            step: Step::Packages,
+            done: 0,
+            total: 3,
+            text: "Installing siunitx".into()
+        }));
+    }
+
+    #[test]
     fn stopping_setup_is_not_reported_as_a_problem_to_fix() {
         let flag = AtomicBool::new(false);
         let failure = run_with(
             &None,
             &mut |_, _, _| Err(process::CANCELLED.into()),
+            &|| false,
             &flag,
             &mut |_| {},
         )

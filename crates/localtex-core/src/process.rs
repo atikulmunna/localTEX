@@ -14,6 +14,14 @@ use std::{
 pub const ENGINES: &[&str] = &["pdflatex", "xelatex", "lualatex"];
 /// Error text returned when a supervised process was stopped on request.
 pub const CANCELLED: &str = "Cancelled.";
+/// The distribution suggested when LaTeX is missing.
+pub const SUGGESTED_TEX: &str = if cfg!(windows) {
+    "MiKTeX"
+} else if cfg!(target_os = "macos") {
+    "MacTeX"
+} else {
+    "TeX Live"
+};
 /// MiKTeX's on-the-fly package installer. Other distributions have no equivalent flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Installer {
@@ -47,12 +55,24 @@ pub struct ToolStatus {
     pub available: bool,
     pub detail: String,
 }
+/// The app TeX Live users install packages with.
+pub const TEX_LIVE_MANAGER: &str = if cfg!(target_os = "macos") {
+    "TeX Live Utility"
+} else {
+    "TeX Live Manager"
+};
 pub fn command(executable: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut cmd = Command::new(executable);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
+    }
+    // Its own process group lets ProcessJob stop the tool and everything it starts.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
     }
     cmd.stdin(Stdio::null());
     cmd
@@ -94,7 +114,7 @@ pub fn is_miktex(directory: &Option<String>, engine: &str) -> Result<bool> {
     apply_path(&mut version, directory);
     version.arg("--version");
     let (ready, description) = output_timeout(version, Duration::from_secs(60)).map_err(|e| {
-        format!("{engine} could not start. Install MiKTeX, or choose its folder in Settings.\n{e}")
+        format!("{engine} could not start. Install {SUGGESTED_TEX}, or choose its folder in Settings.\n{e}")
     })?;
     if !ready {
         return Err(format!(
@@ -356,9 +376,10 @@ fn drain(mut reader: impl Read, limit: usize) -> Vec<u8> {
     }
     result
 }
-/// Where tools are looked for: the PATH this process started with, then the PATH Windows
-/// has on record now, then the usual MiKTeX, TeX Live and Strawberry Perl folders. An app
-/// started from an environment that predates a LaTeX or Perl installation still finds it.
+/// Where tools are looked for: the PATH this process started with, then the PATH the system
+/// has on record now, then the folders LaTeX and Perl usually install into. An app started
+/// from an environment that predates a LaTeX or Perl installation still finds it, and so
+/// does one opened from the Finder or Dock, which gets none of the shell's PATH.
 pub fn tool_search_path() -> Option<std::ffi::OsString> {
     let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect())
@@ -381,6 +402,44 @@ pub fn tool_search_path() -> Option<std::ffi::OsString> {
     }
     std::env::join_paths(folders).ok()
 }
+#[cfg(not(windows))]
+fn usual_tool_folders() -> Vec<PathBuf> {
+    // MacTeX and BasicTeX point this link at the TeX Live version chosen in their settings.
+    let mut folders = vec![PathBuf::from("/Library/TeX/texbin")];
+    let mut texlive: Vec<PathBuf> = platform_folders(Path::new("/usr/local/texlive"));
+    // The newest year first.
+    texlive.sort_by(|a, b| b.cmp(a));
+    folders.extend(texlive);
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        for tinytex in [home.join("Library/TinyTeX"), home.join(".TinyTeX")] {
+            folders.extend(subfolders(&tinytex.join("bin")));
+        }
+        // MiKTeX links its programs here when it is installed for one user.
+        folders.push(home.join("bin"));
+    }
+    folders.push(PathBuf::from("/opt/homebrew/bin"));
+    folders.push(PathBuf::from("/usr/local/bin"));
+    folders
+}
+#[cfg(not(windows))]
+fn subfolders(folder: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect()
+}
+/// `<root>/<year>/bin/<platform>` for every TeX Live year installed under `root`.
+#[cfg(not(windows))]
+fn platform_folders(root: &Path) -> Vec<PathBuf> {
+    subfolders(root)
+        .iter()
+        .flat_map(|year| subfolders(&year.join("bin")))
+        .collect()
+}
+#[cfg(windows)]
 fn usual_tool_folders() -> Vec<PathBuf> {
     let variable = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let mut folders = Vec::new();
@@ -488,9 +547,29 @@ fn registered_path() -> Vec<std::ffi::OsString> {
     .flatten()
     .collect()
 }
+/// The folders macOS adds to every login shell's PATH: /etc/paths and /etc/paths.d.
 #[cfg(not(windows))]
 fn registered_path() -> Vec<std::ffi::OsString> {
-    Vec::new()
+    let mut lists = vec![PathBuf::from("/etc/paths")];
+    let mut extra: Vec<PathBuf> = std::fs::read_dir("/etc/paths.d")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    extra.sort();
+    lists.extend(extra);
+    lists
+        .iter()
+        .filter_map(|list| std::fs::read_to_string(list).ok())
+        .flat_map(|text| {
+            text.lines()
+                .map(str::trim)
+                .filter(|line| line.starts_with('/'))
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 const TOOLS: &[&str] = &[
     "pdflatex", "xelatex", "lualatex", "latexmk", "synctex", "bibtex", "biber", "perl",
@@ -621,6 +700,84 @@ mod tests {
             CANCELLED
         );
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn process_output_and_timeout_are_observable() {
+        let mut echo = command("/bin/sh");
+        echo.args(["-c", "echo localtex-process-ok"]);
+        let (ok, text) = output_timeout(echo, Duration::from_secs(10)).unwrap();
+        assert!(ok);
+        assert_eq!(text, "localtex-process-ok");
+        // The timeout also ends a child that holds the output pipe open.
+        let mut slow = command("/bin/sh");
+        slow.args(["-c", "sleep 30 & sleep 30"]);
+        let start = Instant::now();
+        assert!(output_timeout(slow, Duration::from_millis(150))
+            .unwrap_err()
+            .contains("Timed out"));
+        // A process left in the background doesn't delay the result.
+        let mut background = command("/bin/sh");
+        background.args(["-c", "sleep 30 & echo done"]);
+        assert_eq!(
+            output_timeout(background, Duration::from_secs(20)).unwrap(),
+            (true, "done".to_string())
+        );
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn streaming_reports_lines_keeps_the_tail_and_stops_on_request() {
+        let mut echo = command("/bin/sh");
+        echo.args(["-c", "echo 'first line'; echo 'second line'"]);
+        let mut lines = Vec::new();
+        let running = AtomicBool::new(false);
+        let (ok, text) = output_streaming(echo, Duration::from_secs(20), 12, &running, &mut |l| {
+            lines.push(l.to_string())
+        })
+        .unwrap();
+        assert!(ok);
+        assert_eq!(lines, ["first line", "second line"]);
+        assert_eq!(text, "second line");
+        let mut slow = command("/bin/sh");
+        slow.args(["-c", "sleep 30"]);
+        let stopped = AtomicBool::new(true);
+        let start = Instant::now();
+        assert_eq!(
+            output_streaming(slow, Duration::from_secs(60), 1024, &stopped, &mut |_| {})
+                .unwrap_err(),
+            CANCELLED
+        );
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_opened_from_the_finder_still_finds_latex() {
+        let inherited: Vec<PathBuf> =
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+        let search: Vec<PathBuf> = std::env::split_paths(&tool_search_path().unwrap()).collect();
+        assert_eq!(&search[..inherited.len()], &inherited[..]);
+        // The Finder starts apps with only the system folders on PATH.
+        assert!(registered_path().iter().any(|path| path == "/usr/bin"));
+        for folder in usual_tool_folders().iter().filter(|f| f.is_dir()) {
+            assert!(search.contains(folder), "{folder:?}");
+        }
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn every_installed_tex_live_year_is_searched() {
+        let temporary = tempfile::tempdir().unwrap();
+        for year in ["2025", "2026"] {
+            std::fs::create_dir_all(temporary.path().join(year).join("bin/universal-darwin"))
+                .unwrap();
+        }
+        std::fs::create_dir(temporary.path().join("texmf-local")).unwrap();
+        let mut found = platform_folders(temporary.path());
+        found.sort();
+        assert_eq!(
+            found,
+            ["2025", "2026"].map(|y| temporary.path().join(y).join("bin/universal-darwin"))
+        );
     }
     #[cfg(windows)]
     #[test]

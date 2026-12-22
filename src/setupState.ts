@@ -15,6 +15,7 @@ export interface SetupView {
   failure?: SetupFailure;
   distribution?: string;
   miktex: boolean | null;
+  installs: boolean | null;
   installed: string[];
 }
 
@@ -56,6 +57,7 @@ export function idleSetup(): SetupView {
     steps: waitingSteps(),
     lines: [],
     miktex: null,
+    installs: null,
     installed: [],
   };
 }
@@ -108,6 +110,7 @@ export function applySetupEvent(view: SetupView, event: SetupEvent): SetupView {
             status: "ready",
             distribution: event.outcome.distribution,
             miktex: event.outcome.miktex,
+            installs: event.outcome.installs,
             installed: event.outcome.installed,
           }
         : {

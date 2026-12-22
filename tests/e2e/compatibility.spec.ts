@@ -153,7 +153,7 @@ test("a document in draft mode explains its empty figures and fixes them in one 
   expect((await recorded(page)).builds[1].text).toContain("[journal, final, twoside,web]");
   // Ctrl+Z brings draft back, as with any edit.
   await editor.focus();
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect(editor).toContainText("[journal, draft, twoside,web]");
 });
 

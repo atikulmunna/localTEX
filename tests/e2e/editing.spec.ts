@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { installDesktopDouble, recorded } from "./desktop-double";
+import { installDesktopDouble, recorded, selectWordLeft } from "./desktop-double";
 
 // Overleaf-style editing comforts, through the desktop IPC double.
 async function openProject(page: Page, text?: string) {
@@ -15,18 +15,18 @@ test("Ctrl+B and Ctrl+I format text; Ctrl+Shift+B toggles the sidebar", async ({
 }) => {
   const editor = await openProject(page);
   await editor.click();
-  await page.keyboard.press("Control+End");
+  await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.insertText("\nworld");
-  await page.keyboard.press("Control+Shift+ArrowLeft");
-  await page.keyboard.press("Control+b");
+  await page.keyboard.press(selectWordLeft);
+  await page.keyboard.press("ControlOrMeta+b");
   await expect(editor).toContainText("\\textbf{world}");
   // Pressing it again on the same selection removes the formatting.
-  await page.keyboard.press("Control+b");
+  await page.keyboard.press("ControlOrMeta+b");
   await expect(editor).not.toContainText("\\textbf");
-  await page.keyboard.press("Control+i");
+  await page.keyboard.press("ControlOrMeta+i");
   await expect(editor).toContainText("\\textit{world}");
   await expect(page.locator(".sidebar")).toBeVisible();
-  await page.keyboard.press("Control+Shift+B");
+  await page.keyboard.press("ControlOrMeta+Shift+B");
   await expect(page.locator(".sidebar")).toBeHidden();
 });
 

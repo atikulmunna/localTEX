@@ -26,6 +26,7 @@ import {
   Tag,
   Undo2,
 } from "lucide-react";
+import { keys } from "./platform";
 import {
   displayMath,
   headingLevels,
@@ -196,7 +197,7 @@ export function EditorToolbar({
                 >
                   {tool.icon}
                   <span>{tool.label}</span>
-                  {tool.shortcut && <kbd>{tool.shortcut}</kbd>}
+                  {tool.shortcut && <kbd>{keys(tool.shortcut)}</kbd>}
                 </button>
               ))}
             </div>
@@ -211,7 +212,7 @@ export function EditorToolbar({
         key={tool.label}
         className="icon-button"
         aria-label={tool.label}
-        title={tool.shortcut ? `${tool.label} · ${tool.shortcut}` : tool.label}
+        title={tool.shortcut ? `${tool.label} · ${keys(tool.shortcut)}` : tool.label}
         onMouseDown={keepFocus}
         onClick={() => run(tool)}
       >

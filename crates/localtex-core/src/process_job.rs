@@ -99,12 +99,73 @@ impl Drop for ProcessJob {
     }
 }
 
-#[cfg(not(windows))]
-pub struct ProcessJob;
-#[cfg(not(windows))]
+/// On Unix a supervised process leads its own process group (`process::command` starts it
+/// that way) and everything it launches joins that group, so one signal reaches them all.
+#[cfg(unix)]
+pub struct ProcessJob {
+    group: libc::pid_t,
+    /// Set once nothing is left, so a later signal can't reach a recycled process id.
+    gone: std::sync::atomic::AtomicBool,
+}
+#[cfg(unix)]
 impl ProcessJob {
-    pub fn attach(_child: &Child) -> std::io::Result<Self> {
-        Ok(Self)
+    pub fn attach(child: &Child) -> std::io::Result<Self> {
+        Ok(Self {
+            group: child.id() as libc::pid_t,
+            gone: Default::default(),
+        })
     }
-    pub fn terminate(&self) {}
+    pub fn terminate(&self) {
+        use std::sync::atomic::Ordering;
+        if self.gone.load(Ordering::SeqCst) {
+            return;
+        }
+        // Fails when the group is empty or holds only processes that have already exited.
+        if unsafe { libc::killpg(self.group, libc::SIGKILL) } != 0 {
+            self.gone.store(true, Ordering::SeqCst);
+        }
+    }
+}
+#[cfg(unix)]
+impl Drop for ProcessJob {
+    fn drop(&mut self) {
+        self.terminate();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader},
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    #[test]
+    fn terminating_a_job_also_stops_its_grandchild() {
+        let mut parent = crate::process::command("/bin/sh")
+            .args(["-c", "sleep 30 & echo $!; wait"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let job = ProcessJob::attach(&parent).unwrap();
+        let mut pid = String::new();
+        BufReader::new(parent.stdout.take().unwrap())
+            .read_line(&mut pid)
+            .unwrap();
+        let pid: libc::pid_t = pid.trim().parse().unwrap();
+        // Signal 0 only asks whether the process exists.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+        job.terminate();
+        parent.wait().unwrap();
+        let start = Instant::now();
+        while unsafe { libc::kill(pid, 0) } == 0 && start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_ne!(
+            unsafe { libc::kill(pid, 0) },
+            0,
+            "The grandchild must not survive cancellation"
+        );
+    }
 }

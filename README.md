@@ -1,15 +1,41 @@
 # localTEX
 
-A LaTeX editor for Windows that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
+<p>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><img src="docs/download-windows.svg" width="236" height="60" alt="Download for Windows"></a>
+  &nbsp;
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.2.0/localTEX_0.2.0_aarch64.dmg"><img src="docs/download-mac.svg" width="236" height="60" alt="Download for Mac"></a>
+</p>
+
+Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.2.0). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
+
+A LaTeX editor for Windows and Mac that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
 
 ![localTEX with a paper open: the file list, the editor with its formatting toolbar, and the compiled PDF beside it](docs/localtex-workspace.png)
 
 - **Overleaf-style writing:** a formatting toolbar, live PDF preview, spell check, word count, and jumping between source and PDF.
-- **No account and no cloud.** Your files never leave your PC. localTEX only goes online to download LaTeX packages.
+- **No account and no cloud.** Your files never leave your computer. localTEX only goes online to download LaTeX packages.
 - **Packages handled for you.** When a document uses a package you don't have, localTEX downloads it before compiling.
 - **Works with your existing projects** from Overleaf, TeXstudio, TeXworks or VS Code.
 
-## Install
+## Install on a Mac
+
+localTEX runs on Macs with Apple silicon and macOS 26 or later. The window, toolbar, sidebar and menus are the system's own, so they follow your appearance and Liquid Glass settings.
+
+1. Install a LaTeX system: [MacTeX](https://tug.org/mactex/), which has every package, or [TinyTeX](https://yihui.org/tinytex/), which is small. Perl is already part of macOS.
+2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.2.0/localTEX_0.2.0_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+3. The first launch checks LaTeX and installs the common packages it lacks. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
+
+If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX folder** (for MacTeX, `/Library/TeX/texbin`).
+
+The rest of this guide is written for Windows. On a Mac:
+
+- Use **⌘** wherever it says Ctrl. The exceptions are redo (⇧⌘Z), fold and unfold (⌥⌘[ and ⌥⌘]) and select a column (⌥-drag). ⌃⌘S also shows or hides the sidebar, ⌘. stops a compile, and every command is in the menu bar.
+- The home screen lists every project you have opened, the latest first. Click **Last opened**, **Last modified** or **Title** to sort, or search by name. Removing a project from the list doesn't touch its files. The house button in the toolbar brings you back here.
+- **Import ZIP** on the home screen turns a ZIP file into a project, so there is no need to unpack an Overleaf download (**Menu → Download → Source**) first. You can also drop a ZIP file or a project folder on the home screen.
+- **Share** in the toolbar, or **File → Share…**, saves your work, packs the project into a ZIP file and opens the share menu (AirDrop, Mail, Messages and so on). The ZIP holds the files you see in the sidebar, without build output or hidden folders.
+- Deleted files go to the Trash, spell check uses your Mac's dictionaries, and **Settings → Appearance** can follow the system.
+
+## Install on Windows
 
 You need three things, installed in this order:
 
@@ -34,7 +60,7 @@ localTEX runs on Windows 10 and 11 (64-bit). You'll need an internet connection 
 
 ### Step 3: Install localTEX
 
-1. Download `localTEX_<version>_x64-setup.exe` from the [latest release](https://github.com/atikulmunna/localTEX/releases/latest) and run it.
+1. [Download localTEX for Windows](https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe) and run the installer.
 2. Windows may show **"Windows protected your PC"**, because the installer isn't digitally signed yet. Click **More info**, then **Run anyway**.
 3. localTEX installs for your Windows account only, so it doesn't need administrator rights. It adds a Start menu entry and a desktop shortcut.
 
@@ -140,11 +166,13 @@ Source files open up to 8 MB each, and a project can hold up to 20,000 files. Re
 
 ## Uninstall
 
-Open **Windows Settings → Apps → Installed apps**, find **localTEX**, and choose **Uninstall**. Your project folders are never removed. MiKTeX and Strawberry Perl stay installed until you uninstall them the same way.
+On a Mac, drag localTEX from Applications to the Trash. On Windows, open **Windows Settings → Apps → Installed apps**, find **localTEX**, and choose **Uninstall**. Your project folders are never removed. MiKTeX and Strawberry Perl stay installed until you uninstall them the same way.
 
 ## For developers
 
 **Status:** the unit, interface and Rust tests pass, the real-engine tests pass with MiKTeX 26.5 for pdfLaTeX, XeLaTeX and LuaLaTeX, and first-launch setup has been run against a real MiKTeX installation. Installing, upgrading and uninstalling on a clean Windows machine hasn't been tested yet, and the installer isn't code-signed.
+
+On a Mac, the unit, interface and Rust tests pass, and compiling, stopping a build, sharing, deleting and quitting with unsaved work were checked in the real app with TeX Live 2026 (TinyTeX). Installing packages with `tlmgr` has only been tested against a stand-in, and the app isn't notarized.
 
 ### Build from source
 
@@ -157,6 +185,8 @@ npm run desktop
 ```
 
 `npm run dev` opens a browser preview with a labeled sample project. It doesn't compile LaTeX or access folders on disk.
+
+On a Mac you need Node.js 24 or later, Rust, and Apple's command line tools (`xcode-select --install`). The commands are the same, and `npm run package` writes the app and a disk image to `src-tauri/target/release/bundle/`. The app icon, `src-tauri/icons/icon.icns`, is rendered from the layered `localTEX.icon` beside it, which opens in Icon Composer.
 
 ### Build the installer
 
@@ -176,6 +206,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 npx playwright install chromium
 npm run test:e2e
 ```
+
+To use a browser you already have, set `PLAYWRIGHT_CHANNEL`, for example to `chrome`, and skip the Playwright download.
 
 The browser tests drive the interface through a stand-in for the desktop backend; they don't replace testing the real app and installer.
 
@@ -200,7 +232,7 @@ Both take an optional TeX folder as their first argument. Open a new terminal af
 
 - `src/`: the React interface, CodeMirror editor, PDF.js viewer, the typed bridge to the desktop backend, and the indexing and diagnostics logic.
 - `crates/localtex-core/`: file safety, conflict-checked atomic writes, encodings, templates, compiler setup, package downloads, and Windows process handling. It is tested independently of the app.
-- `src-tauri/`: the desktop commands, file watching, build events, recovery drafts, spell checking, and Windows packaging.
+- `src-tauri/`: the desktop commands, file watching, build events, recovery drafts, spell checking, and packaging. `src/mac.rs` there builds the Mac window: AppKit's sidebar glass, toolbar and menus around a transparent web view, styled by `src/mac.css`.
 
 Builds run `latexmk` with `-norc`, so no system, user or project rc file is loaded unless the user trusts the project's own `latexmkrc`; localTEX's output folder and safety options apply either way. Engines are limited to pdfLaTeX, XeLaTeX and LuaLaTeX. latexmk runs with `-f`, so LaTeX keeps going past recoverable errors (as on Overleaf); a PDF written during the build is shown even though latexmk exits with an error, and the Problems list reads only the last LaTeX pass. Preview builds compress lightly, because recompressing large images at the strongest level dominates compile time: pdfLaTeX and LuaLaTeX get `\pdfcompresslevel=1` (LuaTeX: `\pdfvariable compresslevel=1`) through latexmk's `-pretex` and `%P`, and XeLaTeX's `xdvipdfmx` gets `-z 1`. Export builds use the engines' normal compression. Without consent, LaTeX runs in the distributions' default restricted mode (`-shell-restricted`), which allows only a fixed list of safe helpers such as the EPS-to-PDF converter. Full shell escape needs the user's consent, recorded in app data, so copying a project's configuration can't grant it on another PC.
 

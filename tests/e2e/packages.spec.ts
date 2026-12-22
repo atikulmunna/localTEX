@@ -56,16 +56,16 @@ test("a newly added package is fetched on save; a misspelled one is reported onc
   await expect.poll(async () => (await recorded(page)).fetches.length).toBe(1);
   const editor = page.getByRole("textbox", { name: "LaTeX source editor" });
   await editor.click();
-  await page.keyboard.press("Control+End");
+  await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.insertText("\n\\usepackage{nosuchpkg}");
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByRole("status").filter({ hasText: "Couldn" })).toContainText(
     "Couldn’t download nosuchpkg",
   );
   // Already checked files are not looked up again.
   expect((await recorded(page)).fetches.at(-1)!.files).toEqual(["nosuchpkg.sty"]);
   await page.keyboard.insertText(" ");
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await page.waitForTimeout(500);
   expect((await recorded(page)).fetches.length).toBe(2);
 
@@ -75,7 +75,7 @@ test("a newly added package is fetched on save; a misspelled one is reported onc
   await page.keyboard.press("Escape");
   await editor.click();
   await page.keyboard.insertText("\n\\usepackage{tikzcd}");
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await page.waitForTimeout(500);
   expect((await recorded(page)).fetches.length).toBe(2);
 });

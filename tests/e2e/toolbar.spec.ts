@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installDesktopDouble } from "./desktop-double";
+import { installDesktopDouble, selectWordLeft } from "./desktop-double";
 
 // Overleaf-style formatting toolbar: select, click, and the LaTeX is written.
 test("the toolbar formats text without typing LaTeX", async ({ page }) => {
@@ -41,7 +41,7 @@ second point
   await expect(editor).toContainText("\\item second point");
 
   // The cursor ends after the first item; select its last word and make it bold.
-  await page.keyboard.press("Control+Shift+ArrowLeft");
+  await page.keyboard.press(selectWordLeft);
   await toolbar.getByRole("button", { name: "Bold" }).click();
   await expect(editor).toContainText("\\item first \\textbf{point}");
   // Clicking again removes it, and the selection was kept for the second click.

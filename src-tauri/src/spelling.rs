@@ -1,6 +1,6 @@
-//! Spell checking through the Windows spell checker: the same dictionaries WebView2 uses,
-//! including any language installed in Windows. Unlike the browser's built-in checker, it
-//! reads the whole text, not only words as they are typed. Offsets are UTF-16 code units,
+//! Spell checking through the system's own checker: on Windows the dictionaries WebView2
+//! uses, on a Mac the ones every app shares, including words added to the user's dictionary
+//! elsewhere. Unlike the browser's built-in checker, it reads the whole text, not only words as they are typed. Offsets are UTF-16 code units,
 //! which is how JavaScript strings count.
 use localtex_core::workspace::Result;
 use serde::Serialize;
@@ -112,24 +112,104 @@ mod windows_checker {
 #[cfg(windows)]
 pub use windows_checker::{add, check, languages, suggest};
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod mac_checker {
+    use super::{Misspelling, Result};
+    use objc2_app_kit::NSSpellChecker;
+    use objc2_foundation::{NSNotFound, NSRange, NSString};
+    use std::sync::{Mutex, MutexGuard};
+
+    /// One caller at a time: the checker is a single object shared by the whole app.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    fn lock() -> MutexGuard<'static, ()> {
+        ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// The interface uses web language tags ("en-GB"); macOS names dictionaries "en_GB".
+    fn dictionary(tag: &str) -> objc2::rc::Retained<NSString> {
+        NSString::from_str(&tag.replace('-', "_"))
+    }
+    pub fn languages() -> Result<Vec<String>> {
+        let _guard = lock();
+        Ok(NSSpellChecker::sharedSpellChecker()
+            .availableLanguages()
+            .iter()
+            .map(|name| name.to_string().replace('_', "-"))
+            .collect())
+    }
+    pub fn check(language: &str, text: &str) -> Result<Vec<Misspelling>> {
+        let _guard = lock();
+        let checker = NSSpellChecker::sharedSpellChecker();
+        let (language, text) = (dictionary(language), NSString::from_str(text));
+        // NSString counts UTF-16 code units, as JavaScript does.
+        let length = text.length();
+        let mut found = Vec::new();
+        let mut start = 0;
+        // Word by word, because only this call keeps to one dialect: checking a whole text at
+        // once marks "colour" even for British English.
+        while start < length {
+            // SAFETY: a null word count means it isn't wanted.
+            let range = unsafe {
+                checker.checkSpellingOfString_startingAt_language_wrap_inSpellDocumentWithTag_wordCount(
+                    &text,
+                    start as isize,
+                    Some(&language),
+                    false,
+                    0,
+                    std::ptr::null_mut(),
+                )
+            };
+            if range.location == NSNotFound as usize || range.length == 0 || range.location < start {
+                break;
+            }
+            start = range.location + range.length;
+            found.push(Misspelling {
+                from: range.location as u32,
+                to: start as u32,
+            });
+        }
+        Ok(found)
+    }
+    pub fn suggest(language: &str, word: &str) -> Result<Vec<String>> {
+        let _guard = lock();
+        let word = NSString::from_str(word);
+        let guesses = NSSpellChecker::sharedSpellChecker()
+            .guessesForWordRange_inString_language_inSpellDocumentWithTag(
+                NSRange::new(0, word.length()),
+                &word,
+                Some(&dictionary(language)),
+                0,
+            );
+        Ok(guesses
+            .map(|list| list.iter().take(8).map(|s| s.to_string()).collect())
+            .unwrap_or_default())
+    }
+    pub fn add(_language: &str, word: &str) -> Result<()> {
+        let _guard = lock();
+        NSSpellChecker::sharedSpellChecker().learnWord(&NSString::from_str(word));
+        Ok(())
+    }
+}
+#[cfg(target_os = "macos")]
+pub use mac_checker::{add, check, languages, suggest};
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn languages() -> Result<Vec<String>> {
     Ok(Vec::new())
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn check(_language: &str, _text: &str) -> Result<Vec<Misspelling>> {
-    Err("Spell checking needs Windows.".into())
+    Err("Spell checking needs Windows or macOS.".into())
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn suggest(_language: &str, _word: &str) -> Result<Vec<String>> {
     Ok(Vec::new())
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn add(_language: &str, _word: &str) -> Result<()> {
-    Err("Spell checking needs Windows.".into())
+    Err("Spell checking needs Windows or macOS.".into())
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use super::*;
     #[test]
@@ -150,5 +230,19 @@ mod tests {
             .unwrap()
             .iter()
             .any(|s| s == "test"));
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn dialects_keep_their_own_spelling() {
+        let words = |language| {
+            check(language, "colour color")
+                .unwrap()
+                .iter()
+                .map(|m| (m.from, m.to))
+                .collect::<Vec<_>>()
+        };
+        assert!(languages().unwrap().contains(&"en-GB".to_string()));
+        assert_eq!(words("en-GB"), [(7, 12)]);
+        assert_eq!(words("en-US"), [(0, 6)]);
     }
 }

@@ -38,6 +38,8 @@ export interface Draft extends DocumentFile {
 }
 export interface Settings {
   recent: string[];
+  /** When each recent project was last opened, in milliseconds since 1970. */
+  opened?: Record<string, number>;
   toolDirectory: string | null;
 }
 export interface ToolStatus {
@@ -57,6 +59,8 @@ export type SetupProblem =
 export interface SetupOutcome {
   distribution: string;
   miktex: boolean;
+  /** Whether localTEX can install packages into this distribution. */
+  installs: boolean;
   installed: string[];
 }
 export interface SetupFailure {
@@ -87,6 +91,7 @@ export interface SetupStatus {
   running: boolean;
   distribution: string | null;
   miktex: boolean | null;
+  installs: boolean | null;
 }
 export interface BuildEvent {
   projectId: string;

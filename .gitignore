@@ -19,6 +19,9 @@ CLAUDE.md
 *SRS*
 tasks.md
 
+# Mac folder metadata
+.DS_Store
+
 # Windows folder metadata
 desktop.ini
 Thumbs.db

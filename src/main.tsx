@@ -9,7 +9,26 @@ import "@fontsource/newsreader/400-italic.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "pdfjs-dist/web/pdf_viewer.css";
 import "./styles.css";
+import "./mac.css";
 import App from "./App";
+import { mac } from "./platform";
+
+if (mac) {
+  const root = document.documentElement;
+  root.dataset.platform = "macos";
+  const showActive = () => root.toggleAttribute("data-inactive", !document.hasFocus());
+  window.addEventListener("focus", showActive);
+  window.addEventListener("blur", showActive);
+  const solid = window.matchMedia("(prefers-reduced-transparency: reduce)");
+  const showSolid = () => root.toggleAttribute("data-solid", solid.matches);
+  solid.addEventListener("change", showSolid);
+  showSolid();
+  // The web view's own menu offers "Reload", which would throw away the workspace.
+  document.addEventListener("contextmenu", (e) => {
+    const text = "input, textarea, .cm-editor, .compiler-log, pre, .textLayer";
+    if (!(e.target as Element).closest?.(text)) e.preventDefault();
+  });
+}
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },

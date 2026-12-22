@@ -1,6 +1,10 @@
+#[cfg(target_os = "macos")]
+mod archive;
 mod compiler;
+#[cfg(target_os = "macos")]
+mod mac;
 mod spelling;
-use localtex_core::{paths, process_job, setup, templates, workspace};
+use localtex_core::{paths, process_job, setup, templates, texlive, workspace};
 
 use compiler::{ActiveBuild, Installer, ToolStatus};
 use notify::{RecursiveMode, Watcher};
@@ -49,6 +53,8 @@ struct SetupStatus {
     running: bool,
     distribution: Option<String>,
     miktex: Option<bool>,
+    /// Whether localTEX can install packages into this distribution.
+    installs: Option<bool>,
 }
 fn tool_folder(directory: &Option<String>) -> Option<String> {
     directory
@@ -78,6 +84,9 @@ fn detect_miktex(app: &tauri::AppHandle, directory: &Option<String>, engine: &st
 struct Settings {
     #[serde(default)]
     recent: Vec<String>,
+    /// When each recent project was last opened, in milliseconds since 1970.
+    #[serde(default)]
+    opened: std::collections::HashMap<String, u64>,
     tool_directory: Option<String>,
 }
 fn root(state: &AppState, project_id: &str) -> Result<PathBuf> {
@@ -142,13 +151,14 @@ fn internal(root: &std::path::Path) -> Result<PathBuf> {
     }
     Ok(path)
 }
-/// The folder TeX tools run in. latexmk runs on Perl, which only handles paths in the
+/// The folder TeX tools run in. On Windows, latexmk runs on Perl, which only handles paths in the
 /// ANSI code page, so a project path with other characters (Bangla, for example) is
 /// reached through its 8.3 short name or, on drives without short names, an ASCII
-/// junction in app data. Both lead to the same files.
+/// junction in app data. Both lead to the same files. Elsewhere paths are plain UTF-8, which
+/// every tool reads.
 fn tex_root(app: &tauri::AppHandle, project_id: &str, root: &std::path::Path) -> Result<PathBuf> {
     let real = paths::tool_path(root);
-    if real.is_ascii() {
+    if real.is_ascii() || !cfg!(windows) {
         return Ok(PathBuf::from(real));
     }
     if let Some(short) = paths::short_path(&real).filter(|s| s.is_ascii()) {
@@ -458,7 +468,7 @@ fn read_setup_record(app: &tauri::AppHandle) -> Option<SetupRecord> {
     serde_json::from_slice(&bytes).ok()
 }
 #[tauri::command]
-fn setup_status(
+async fn setup_status(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     directory: Option<String>,
@@ -469,11 +479,22 @@ fn setup_status(
         r.version == setup::SETUP_VERSION
             && tool_folder(&r.tool_directory) == tool_folder(&directory)
     });
+    let miktex = record.as_ref().map(|r| r.miktex);
+    let installs = match miktex {
+        Some(false) => {
+            let directory = tool_folder(&directory);
+            tauri::async_runtime::spawn_blocking(move || texlive::available(&directory))
+                .await
+                .ok()
+        }
+        other => other,
+    };
     Ok(SetupStatus {
         complete,
         running,
-        distribution: record.as_ref().map(|r| r.distribution.clone()),
-        miktex: record.map(|r| r.miktex),
+        distribution: record.map(|r| r.distribution),
+        miktex,
+        installs,
     })
 }
 fn emit_setup(app: &tauri::AppHandle, run_id: &str, payload: impl Serialize) {
@@ -552,7 +573,8 @@ fn cancel_setup(state: State<'_, AppState>) -> Result<()> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PackageFetch {
-    /// False for TeX Live and others, which have no on-the-fly installer.
+    /// False when localTEX can't install into this distribution, such as MacTeX, whose
+    /// files belong to the administrator.
     supported: bool,
     #[serde(flatten)]
     result: localtex_core::fetch::Fetched,
@@ -567,7 +589,8 @@ async fn fetch_packages(
 ) -> Result<PackageFetch> {
     tauri::async_runtime::spawn_blocking(move || {
         let directory = tool_folder(&directory);
-        if !detect_miktex(&app, &directory, &engine)? {
+        let miktex = detect_miktex(&app, &directory, &engine)?;
+        if !miktex && !texlive::available(&directory) {
             return Ok(PackageFetch {
                 supported: false,
                 result: Default::default(),
@@ -577,7 +600,7 @@ async fn fetch_packages(
         let _one_at_a_time = state.fetching.lock().map_err(|e| e.to_string())?;
         Ok(PackageFetch {
             supported: true,
-            result: localtex_core::fetch::fetch(&directory, &engine, &files)?,
+            result: localtex_core::fetch::fetch(&directory, &engine, &files, miktex)?,
         })
     })
     .await
@@ -901,6 +924,38 @@ fn export_pdf(state: State<'_, AppState>, project_id: String, destination: Strin
         &fs::read(source).map_err(|e| e.to_string())?,
     )
 }
+/// Unpacks a ZIP file into a new project folder in `parent`, and returns that folder.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn import_zip(zip: PathBuf, parent: PathBuf) -> Result<PathBuf> {
+    tauri::async_runtime::spawn_blocking(move || archive::import(&zip, &parent))
+        .await
+        .map_err(|e| e.to_string())?
+}
+/// When a project's own files last changed, in milliseconds since 1970; none if it's gone.
+#[tauri::command]
+async fn last_modified(directory: PathBuf) -> Result<Option<u64>> {
+    tauri::async_runtime::spawn_blocking(move || workspace::last_modified(&directory))
+        .await
+        .map_err(|e| e.to_string())
+        .map(|time| Some(time?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64))
+}
+/// Packs the saved project into a ZIP file and offers it in the system's share menu.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn share_project(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+) -> Result<()> {
+    let root = root(&state, &project_id)?;
+    let folder = std::env::temp_dir().join("app.localtex.studio.share");
+    let zip = tauri::async_runtime::spawn_blocking(move || archive::create(&root, &folder))
+        .await
+        .map_err(|e| e.to_string())??;
+    app.run_on_main_thread(move || mac::share(&zip))
+        .map_err(|e| e.to_string())
+}
 #[tauri::command]
 async fn synctex(
     app: tauri::AppHandle,
@@ -923,11 +978,12 @@ async fn synctex(
     // Query in the form the build recorded: the folder TeX ran in.
     let tex = paths::tool_path(&tex_root(&app, &project_id, &root)?);
     let real = paths::tool_path(&root);
-    let pdf = format!(r"{tex}\.localtex\build\{stem}.pdf");
+    let slash = std::path::MAIN_SEPARATOR;
+    let pdf = format!("{tex}{slash}.localtex{slash}build{slash}{stem}.pdf");
     let source = source
         .map(|source| {
             workspace::safe_path(&root, &source, true)?;
-            Ok::<_, String>(source.replace('/', r"\"))
+            Ok::<_, String>(source.replace('/', std::path::MAIN_SEPARATOR_STR))
         })
         .transpose()?;
     let synctex = move |args: Vec<String>| {
@@ -948,8 +1004,8 @@ async fn synctex(
                 ])
             };
             // PDFs built before a folder change may have recorded the real or 8.3 form.
-            let full = format!(r"{real}\{source}");
-            let mut inputs = vec![format!(r"{tex}\{source}"), full.clone()];
+            let full = format!("{real}{slash}{source}");
+            let mut inputs = vec![format!("{tex}{slash}{source}"), full.clone()];
             inputs.extend(paths::short_path(&full));
             inputs.dedup();
             let mut result = (false, String::new());
@@ -1015,14 +1071,22 @@ pub fn run() {
         }
         context
     };
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Tells the interface, before it loads, that the window has a native toolbar and menus.
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(
+        tauri::plugin::Builder::<tauri::Wry>::new("platform")
+            .js_init_script("window.__LOCALTEX_PLATFORM__ = 'macos';")
+            .build(),
+    );
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .setup(|_app| {
             #[cfg(debug_assertions)]
             if std::env::var_os("LOCALTEX_DEV_DATA_DIR").is_some() {
-                let app = _app;
+                let app: &tauri::App = _app;
                 let path = app_data(app.handle()).map_err(std::io::Error::other)?;
                 for config in &app.config().app.windows {
                     tauri::WebviewWindowBuilder::from_config(app, config)?
@@ -1030,6 +1094,8 @@ pub fn run() {
                         .build()?;
                 }
             }
+            #[cfg(target_os = "macos")]
+            mac::install(_app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1065,7 +1131,14 @@ pub fn run() {
             cancel_build,
             read_pdf,
             export_pdf,
-            synctex
+            synctex,
+            #[cfg(target_os = "macos")]
+            mac::set_chrome,
+            #[cfg(target_os = "macos")]
+            share_project,
+            #[cfg(target_os = "macos")]
+            import_zip,
+            last_modified
         ])
         .build(context)
         .expect("Unable to start localTEX")
