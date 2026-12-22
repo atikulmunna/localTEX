@@ -533,6 +533,19 @@ export function foldEnd(
   }
   return null;
 }
+/** Whether compiling needs biber, the program behind biblatex's bibliographies. */
+export function needsBiber(documents: DocumentFile[]) {
+  const sources = documents
+    .filter((doc) => /\.(?:tex|sty|cls)$/i.test(doc.path))
+    .map((doc) => withoutComments(doc.text));
+  return (
+    sources.some((text) =>
+      /\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*\bbiblatex\b|\\addbibresource\b/.test(
+        text,
+      ),
+    ) && !sources.some((text) => /\bbackend\s*=\s*\{?bibtex/.test(text))
+  );
+}
 /** Package and class files the documents load, except those the project provides itself. */
 export function requiredFiles(documents: DocumentFile[], projectFiles: string[]) {
   const local = new Set(

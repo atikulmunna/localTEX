@@ -1,13 +1,19 @@
 //! Installing packages with TeX Live's own package manager, tlmgr. It is used only for a
 //! TeX Live the user can write to, such as TinyTeX. MacTeX belongs to the administrator,
 //! so its packages are installed with TeX Live Utility instead.
-use crate::{fetch::Fetched, process, workspace::Result};
+use crate::{
+    fetch::Fetched,
+    process::{self, Output},
+    setup::Exec,
+    workspace::Result,
+};
 use std::{
     collections::{HashMap, HashSet},
     fs,
     path::Path,
     process::Command,
-    time::Duration,
+    sync::atomic::AtomicBool,
+    time::{Duration, Instant},
 };
 
 /// The packages most papers use, by TeX Live's names. `synctex` is the program behind
@@ -35,14 +41,17 @@ pub const COMMON_PACKAGES: &[&str] = &[
     "setspace",
     "natbib",
     "biblatex",
-    "biber",
     "fontspec",
     "unicode-math",
     "lm",
-    "cm-super",
     "latexmk",
     "synctex",
 ];
+
+/// Two packages that make up nearly all of the download, and that most documents compile
+/// without: biblatex's bibliography program, and the scalable version of the default T1
+/// fonts. They arrive after setup, while the user is already writing.
+pub const LATER_PACKAGES: &[&str] = &["biber", "cm-super"];
 
 pub fn tool(directory: &Option<String>, name: &str) -> Command {
     let mut cmd = process::command(process::executable(directory, name));
@@ -138,6 +147,11 @@ impl Download {
             }
         }
     }
+    /// Whether everything has arrived. Until then nothing large has been unpacked, so tlmgr
+    /// can be stopped without leaving a package half installed.
+    pub fn arrived(&self) -> bool {
+        self.finishing || (self.total > 0 && self.done() == self.total)
+    }
     pub fn done(&self) -> u64 {
         let arriving: u64 = self
             .seen
@@ -194,6 +208,7 @@ pub fn fetch(
     directory: &Option<String>,
     missing: Vec<String>,
     installed: impl Fn(&str) -> bool,
+    progress: &mut dyn FnMut(&Download),
 ) -> Result<Fetched> {
     let mut result = Fetched::default();
     if missing.is_empty() {
@@ -210,10 +225,17 @@ pub fn fetch(
     packages.sort();
     packages.dedup();
     if !packages.is_empty() {
-        let mut install = tool(directory, "tlmgr");
-        install.arg("install").args(&packages);
+        let packages: Vec<_> = packages.iter().map(String::as_str).collect();
+        let never = AtomicBool::new(false);
         // One failing package doesn't undo the others; what counts is which files exist now.
-        let _ = process::output_timeout(install, Duration::from_secs(15 * 60));
+        let _ = install_reporting(
+            directory,
+            &packages,
+            &mut |command, timeout, on_output| {
+                process::output_streaming(command, timeout, 64 * 1024, &never, on_output)
+            },
+            &mut |_, download| progress(download),
+        );
     }
     for file in missing {
         if installed(&file) {
@@ -231,9 +253,43 @@ pub fn list_installed(directory: &Option<String>) -> Command {
     list.args(["info", "--only-installed", "--data", "name"]);
     list
 }
+/// Installs `packages`. `report` gets each line tlmgr prints, and several times a second how
+/// far it has come.
+pub fn install_reporting(
+    directory: &Option<String>,
+    packages: &[&str],
+    exec: &mut Exec,
+    report: &mut dyn FnMut(Option<&str>, &Download),
+) -> Result<(bool, String)> {
+    // Its own folder shows how much has arrived, and leaves nothing behind when stopped.
+    let temporary = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut download = Download::default();
+    let mut measured: Option<Instant> = None;
+    exec(
+        install(directory, packages, temporary.path()),
+        Duration::from_secs(30 * 60),
+        &mut |output| {
+            let line = match output {
+                Output::Line(line) => {
+                    download.line(line);
+                    Some(line)
+                }
+                Output::Waiting => None,
+            };
+            let due = measured.is_none_or(|at| at.elapsed() >= Duration::from_millis(200));
+            if due || download.finishing {
+                measured = Some(Instant::now());
+                download.measure(temporary.path());
+                report(line, &download);
+            } else if line.is_some() {
+                report(line, &download);
+            }
+        },
+    )
+}
 /// Installs `packages`, downloading them inside `temporary`, where `Download` can measure
 /// them. Its output is meant for `Download::line`.
-pub fn install(directory: &Option<String>, packages: &[&str], temporary: &Path) -> Command {
+fn install(directory: &Option<String>, packages: &[&str], temporary: &Path) -> Command {
     let mut install = tool(directory, "tlmgr");
     install.env("TMPDIR", temporary);
     install.args(["--machine-readable", "install"]).args(packages);

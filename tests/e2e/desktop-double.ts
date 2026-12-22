@@ -21,10 +21,18 @@ export async function installDesktopDouble(
     opened?: Record<string, number>;
     /** When each project's files last changed; a project left out has lost its folder. */
     modified?: Record<string, number>;
+    /** The versions on offer. Tests never ask the real page. */
+    versions?: { mac: string; windows: string };
     /** Files that start with \documentclass; given, no root is configured. */
     roots?: string[];
   } = {},
 ) {
+  await page.route("https://raw.githubusercontent.com/**", (route) =>
+    route.fulfill({
+      json: options.versions ?? { mac: "0.2.1", windows: "0.1.1" },
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
   await page.addInitScript((options) => {
     const w = window as any;
     w.isTauri = true;
@@ -76,6 +84,14 @@ export async function installDesktopDouble(
       fetches: [],
       holdFetch: false,
       releaseFetch: () => {},
+      /** The project's versions, newest first, and each one's texts by file. */
+      versions: [],
+      texts: {},
+      recorded: [],
+      /** Large packages asked for after setup, and whether each stays in progress. */
+      later: [],
+      holdLater: false,
+      releaseLater: (_done: boolean) => {},
       conflict: false,
       /** Mac only: what the native toolbar and menus were last told to show. */
       chrome: null,
@@ -225,6 +241,37 @@ export async function installDesktopDouble(
             w.testIPC.releaseFetch = () => resolve(result);
           });
         }
+        if (command === "plugin:app|version") return "0.2.1";
+        if (command === "plugin:opener|open_url") {
+          w.testIPC.fileOps.push({ command, url: args.url });
+          return;
+        }
+        if (command === "record_version") {
+          w.testIPC.recorded.push({ opened: args.opened, text: document.text });
+          return;
+        }
+        if (command === "list_versions") return structuredClone(w.testIPC.versions);
+        if (command === "read_version")
+          return w.testIPC.texts[args.time]?.[args.path] ?? null;
+        if (command === "name_version") {
+          w.testIPC.fileOps.push({ command, ...args });
+          w.testIPC.versions.find((v: any) => v.time === args.time).name = args.name;
+          return;
+        }
+        if (command === "restore_version") {
+          w.testIPC.fileOps.push({ command, ...args });
+          const texts = w.testIPC.texts[args.time];
+          document.text = texts["main.tex"];
+          document.revision = String(Number(document.revision) + 1);
+          return args.path ? [args.path] : Object.keys(texts);
+        }
+        if (command === "finish_package") {
+          w.testIPC.later.push(args.package);
+          if (!w.testIPC.holdLater) return true;
+          return new Promise((resolve) => {
+            w.testIPC.releaseLater = resolve;
+          });
+        }
         if (command === "add_to_dictionary") {
           w.testIPC.fileOps.push({ command, ...args });
           return;
@@ -253,5 +300,7 @@ export const recorded = (page: Page) =>
       fileOps: t.fileOps as Record<string, any>[],
       spellChecks: t.spellChecks as { language: string; text: string }[],
       fetches: t.fetches as { engine: string; files: string[] }[],
+      later: t.later as string[],
+      recorded: t.recorded as { opened: boolean; text: string }[],
     };
   });

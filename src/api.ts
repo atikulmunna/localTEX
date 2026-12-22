@@ -10,6 +10,8 @@ import type {
   Settings,
   SetupEvent,
   SetupStatus,
+  PackageProgress,
+  Version,
   ToolStatus,
 } from "./types";
 export const desktop = isTauri();
@@ -39,6 +41,22 @@ export const api = {
       "fetch_packages",
       { directory, engine, files },
     ),
+  /** Keeps the saved files as a version if they changed since the last one. */
+  recordVersion: (projectId: string, name: string | null, opened: boolean) =>
+    invoke<void>("record_version", { projectId, name, opened }),
+  listVersions: (projectId: string) => invoke<Version[]>("list_versions", { projectId }),
+  /** A file's text in a version; null if the version doesn't have it. */
+  readVersion: (projectId: string, time: number, path: string) =>
+    invoke<string | null>("read_version", { projectId, time, path }),
+  nameVersion: (projectId: string, time: number, name: string | null) =>
+    invoke<void>("name_version", { projectId, time, name }),
+  /** Puts back one file or all of them; returns the files that changed. */
+  restoreVersion: (projectId: string, time: number, path: string | null) =>
+    invoke<string[]>("restore_version", { projectId, time, path }),
+  /** Installs a large package that setup left for later; false if it couldn't. */
+  finishPackage: (name: string) => invoke<boolean>("finish_package", { package: name }),
+  onPackages: (handler: (event: PackageProgress) => void) =>
+    listen<PackageProgress>("package-progress", (e) => handler(e.payload)),
   spellingLanguages: () => invoke<string[]>("spelling_languages"),
   checkSpelling: async (language: string, text: string) =>
     (

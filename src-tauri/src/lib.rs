@@ -4,7 +4,7 @@ mod compiler;
 #[cfg(target_os = "macos")]
 mod mac;
 mod spelling;
-use localtex_core::{paths, process_job, setup, templates, texlive, workspace};
+use localtex_core::{history, paths, preamble, process_job, setup, templates, texlive, workspace};
 
 use compiler::{ActiveBuild, Installer, ToolStatus};
 use notify::{RecursiveMode, Watcher};
@@ -15,7 +15,7 @@ use std::{
     path::PathBuf,
     process::Stdio,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -36,6 +36,14 @@ struct AppState {
     miktex: Mutex<HashMap<(String, String), bool>>,
     /// One package download at a time, so MiKTeX never installs the same file twice.
     fetching: Mutex<()>,
+    /// Downloads someone is waiting for. The background download makes way for them.
+    urgent: AtomicUsize,
+    /// Stop flag of the background download, if one is running.
+    later: Mutex<Option<Arc<AtomicBool>>>,
+    /// Held while a project's version history is read or changed.
+    history: Mutex<()>,
+    /// Held while a document's preamble is saved for faster builds.
+    saving_preamble: Mutex<()>,
 }
 /// Written when setup succeeds, so later launches skip it.
 #[derive(Serialize, Deserialize)]
@@ -45,6 +53,9 @@ struct SetupRecord {
     tool_directory: Option<String>,
     distribution: String,
     miktex: bool,
+    /// Large packages that setup left for the background, until they are installed.
+    #[serde(default)]
+    later: Vec<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +66,8 @@ struct SetupStatus {
     miktex: Option<bool>,
     /// Whether localTEX can install packages into this distribution.
     installs: Option<bool>,
+    /// Large packages still to be downloaded in the background.
+    later: Vec<String>,
 }
 fn tool_folder(directory: &Option<String>) -> Option<String> {
     directory
@@ -294,6 +307,81 @@ async fn save_file(
     .await
     .map_err(|e| e.to_string())?
 }
+/// Runs a task on the open project's version history, one at a time.
+async fn with_history<T: Send + 'static>(
+    app: tauri::AppHandle,
+    project_id: String,
+    task: impl FnOnce(&std::path::Path) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let root = root(&app.state::<AppState>(), &project_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let _lock = state.history.lock().map_err(|e| e.to_string())?;
+        internal(&root)?;
+        task(&root)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+/// Keeps the saved files as a version if they changed. `opened` says the project was just
+/// opened, which starts a new version and thins out old ones.
+#[tauri::command]
+async fn record_version(
+    app: tauri::AppHandle,
+    project_id: String,
+    name: Option<String>,
+    opened: bool,
+) -> Result<()> {
+    with_history(app, project_id, move |root| {
+        history::record(root, name.as_deref(), opened)?;
+        if opened {
+            history::tidy(root)?;
+        }
+        Ok(())
+    })
+    .await
+}
+#[tauri::command]
+async fn list_versions(app: tauri::AppHandle, project_id: String) -> Result<Vec<history::Summary>> {
+    with_history(app, project_id, history::list).await
+}
+#[tauri::command]
+async fn read_version(
+    app: tauri::AppHandle,
+    project_id: String,
+    time: u64,
+    path: String,
+) -> Result<Option<String>> {
+    with_history(app, project_id, move |root| history::read(root, time, &path)).await
+}
+#[tauri::command]
+async fn name_version(
+    app: tauri::AppHandle,
+    project_id: String,
+    time: u64,
+    name: Option<String>,
+) -> Result<()> {
+    with_history(app, project_id, move |root| {
+        history::rename(root, time, name.as_deref())
+    })
+    .await
+}
+/// Puts back one file of a version, or all of them; returns the files that changed.
+#[tauri::command]
+async fn restore_version(
+    app: tauri::AppHandle,
+    project_id: String,
+    time: u64,
+    path: Option<String>,
+) -> Result<Vec<String>> {
+    let files = app.clone();
+    with_history(app, project_id, move |root| {
+        let state = files.state::<AppState>();
+        let _lock = state.io.lock().map_err(|e| e.to_string())?;
+        history::restore(root, time, path.as_deref())
+    })
+    .await
+}
 #[tauri::command]
 fn create_file(state: State<'_, AppState>, project_id: String, path: String) -> Result<()> {
     let root = root(&state, &project_id)?;
@@ -492,10 +580,51 @@ async fn setup_status(
     Ok(SetupStatus {
         complete,
         running,
+        later: record
+            .as_ref()
+            .filter(|_| complete)
+            .map_or_else(Vec::new, |r| r.later.clone()),
         distribution: record.map(|r| r.distribution),
         miktex,
         installs,
     })
+}
+fn write_setup_record(app: &tauri::AppHandle, record: &SetupRecord) -> Result<()> {
+    workspace::atomic_write(
+        &app_data(app)?.join("setup.json"),
+        &serde_json::to_vec_pretty(record).map_err(|e| e.to_string())?,
+    )
+}
+/// Counts a download that someone is waiting for, while it waits its turn and runs.
+struct Urgent<'a>(&'a AtomicUsize);
+impl<'a> Urgent<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
+impl Drop for Urgent<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PackageProgress {
+    /// Whether this is the background download that follows setup.
+    later: bool,
+    done: u64,
+    total: u64,
+}
+fn emit_packages(app: &tauri::AppHandle, later: bool, download: &texlive::Download) {
+    if download.total > 0 {
+        let progress = PackageProgress {
+            later,
+            done: download.done(),
+            total: download.total,
+        };
+        let _ = app.emit("package-progress", progress);
+    }
 }
 fn emit_setup(app: &tauri::AppHandle, run_id: &str, payload: impl Serialize) {
     if let Ok(serde_json::Value::Object(mut message)) = serde_json::to_value(payload) {
@@ -520,24 +649,23 @@ fn start_setup(
     }
     std::thread::spawn(move || {
         let directory = tool_folder(&directory);
-        let result = setup::run(&directory, &stop, &mut |event| {
-            emit_setup(&app, &run_id, event)
-        });
         let state = app.state::<AppState>();
+        let result = {
+            let _urgent = Urgent::new(&state.urgent);
+            let _one_at_a_time = state.fetching.lock();
+            setup::run(&directory, &stop, &mut |event| {
+                emit_setup(&app, &run_id, event)
+            })
+        };
         if let Ok(outcome) = &result {
             let record = SetupRecord {
                 version: setup::SETUP_VERSION,
                 tool_directory: directory.clone(),
                 distribution: outcome.distribution.clone(),
                 miktex: outcome.miktex,
+                later: outcome.later.clone(),
             };
-            let saved = app_data(&app).and_then(|path| {
-                workspace::atomic_write(
-                    &path.join("setup.json"),
-                    &serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?,
-                )
-            });
-            if let Err(error) = saved {
+            if let Err(error) = write_setup_record(&app, &record) {
                 emit_setup(
                     &app,
                     &run_id,
@@ -570,6 +698,88 @@ fn cancel_setup(state: State<'_, AppState>) -> Result<()> {
     }
     Ok(())
 }
+/// Installs one of the large packages that setup left for later. Returns whether it is
+/// there now; if not, it is tried again at the next launch.
+#[tauri::command]
+async fn finish_package(app: tauri::AppHandle, package: String) -> Result<bool> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let closing = Arc::new(AtomicBool::new(false));
+        {
+            let mut later = state.later.lock().map_err(|e| e.to_string())?;
+            if later.is_some() {
+                return Err("The background download is already running.".into());
+            }
+            *later = Some(closing.clone());
+        }
+        let result = download_later(&app, &state, &closing, &package);
+        *state.later.lock().map_err(|e| e.to_string())? = None;
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+fn download_later(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    closing: &AtomicBool,
+    package: &str,
+) -> Result<bool> {
+    let closed = || closing.load(Ordering::SeqCst);
+    let urgent = || state.urgent.load(Ordering::SeqCst) > 0;
+    loop {
+        while urgent() && !closed() {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if closed() {
+            return Ok(false);
+        }
+        // Only a package that setup itself left for later is ever installed here.
+        let Some(record) = read_setup_record(app) else {
+            return Ok(false);
+        };
+        if !record.later.iter().any(|name| name == package) {
+            return Ok(true);
+        }
+        let stop = AtomicBool::new(false);
+        let result = {
+            let _one_at_a_time = state.fetching.lock().map_err(|e| e.to_string())?;
+            texlive::install_reporting(
+                &record.tool_directory,
+                &[package],
+                &mut |command, timeout, on_output| {
+                    localtex_core::process::output_streaming(
+                        command,
+                        timeout,
+                        64 * 1024,
+                        &stop,
+                        on_output,
+                    )
+                },
+                &mut |_, download| {
+                    emit_packages(app, true, download);
+                    // Someone waits for a package, or the app is closing. Once everything
+                    // has arrived, unpacking it is quick and better not cut short.
+                    if (urgent() || closed()) && !download.arrived() {
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                },
+            )
+        };
+        match result {
+            Ok((true, _)) => {
+                // Setup may have run again meanwhile, so the record is read afresh.
+                if let Some(mut record) = read_setup_record(app) {
+                    record.later.retain(|name| name != package);
+                    write_setup_record(app, &record)?;
+                }
+                return Ok(true);
+            }
+            Err(error) if error == localtex_core::process::CANCELLED => {}
+            _ => return Ok(false),
+        }
+    }
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PackageFetch {
@@ -596,11 +806,25 @@ async fn fetch_packages(
                 result: Default::default(),
             });
         }
+        // Usually everything is there, and then nothing has to wait or make way.
+        if localtex_core::fetch::missing(&directory, &files, miktex).is_empty() {
+            return Ok(PackageFetch {
+                supported: true,
+                result: Default::default(),
+            });
+        }
         let state = app.state::<AppState>();
+        let _urgent = Urgent::new(&state.urgent);
         let _one_at_a_time = state.fetching.lock().map_err(|e| e.to_string())?;
         Ok(PackageFetch {
             supported: true,
-            result: localtex_core::fetch::fetch(&directory, &engine, &files, miktex)?,
+            result: localtex_core::fetch::fetch(
+                &directory,
+                &engine,
+                &files,
+                miktex,
+                &mut |download| emit_packages(&app, false, download),
+            )?,
         })
     })
     .await
@@ -733,43 +957,64 @@ fn launch_build(
     }
     let config = workspace::inspect(&root)?.config;
     let build_dir = internal(&root)?.join("build");
-    let mut cmd = compiler::configure_latexmk(
-        &directory,
-        &engine,
-        &tex,
-        &document,
-        Some(".localtex/build"),
-        config.shell_escape && shell_trusted(&app, &project_id),
-        installer,
-        if config.latexmkrc && rc_trusted(&app, &project_id) {
-            rc_file(&root)
-        } else {
-            None
-        },
-        // Light compression while editing; Export asks for the normal compression.
-        if final_quality {
-            compiler::Quality::Final
-        } else {
-            compiler::Quality::Preview
-        },
-    )?;
-    // -g reruns the engine without deleting auxiliary files or the last good PDF.
-    // Retries and package installs must not reuse latexmk's cached failure.
-    if force || install {
-        cmd.arg("-g");
-    }
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let shell_escape = config.shell_escape && shell_trusted(&app, &project_id);
+    let rc = if config.latexmkrc && rc_trusted(&app, &project_id) {
+        rc_file(&root)
+    } else {
+        None
+    };
+    // Commands and rc files a user trusted may act on the preamble, so it is never saved.
+    // TeX Live can't install packages during a build, so there the flag changes nothing.
+    let install = install && installer != Installer::Unsupported;
+    let plain_preview =
+        engine == "pdflatex" && !final_quality && !shell_escape && rc.is_none() && !install;
+    let fast = plain_preview && preamble::ready(&tex, &document);
+    // Light compression while editing; Export asks for the normal compression.
+    let full_quality = if final_quality {
+        compiler::Quality::Final
+    } else {
+        compiler::Quality::Preview
+    };
+    // Starts latexmk. -g reruns the engine without deleting auxiliary files or the last good
+    // PDF. Retries and package installs must not reuse latexmk's cached failure, and after a
+    // fast build latexmk doesn't know which files the preamble loads.
+    let launch = {
+        let (engine, tex, document) = (engine.clone(), tex.clone(), document.clone());
+        let directory = directory.clone();
+        move |quality: compiler::Quality, force: bool| {
+            let mut cmd = compiler::configure_latexmk(
+                &directory,
+                &engine,
+                &tex,
+                &document,
+                Some(".localtex/build"),
+                shell_escape,
+                installer,
+                rc,
+                quality,
+            )?;
+            if force {
+                cmd.arg("-g");
+            }
+            cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+            let mut child = cmd.spawn().map_err(|e| {
+                format!("Could not start latexmk: {e}. Open Settings → LaTeX setup.")
+            })?;
+            let job = process_job::ProcessJob::attach(&child).map_err(|e| {
+                compiler::kill_tree(&mut child);
+                format!("Could not supervise the compiler process: {e}")
+            })?;
+            Ok::<_, String>((child, Arc::new(job)))
+        }
+    };
     // A PDF written after this point comes from this build, even if LaTeX reported errors.
     let launched = SystemTime::now();
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Could not start latexmk: {e}. Open Settings → LaTeX setup."))?;
-    let job = Arc::new(process_job::ProcessJob::attach(&child).map_err(|e| {
-        compiler::kill_tree(&mut child);
-        format!("Could not supervise the compiler process: {e}")
-    })?);
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
+    let (child, job) = if fast {
+        preamble::mark_used(&tex);
+        launch(compiler::Quality::Fast, force)?
+    } else {
+        launch(full_quality, preamble::take_used(&tex) || force || install)?
+    };
     let child = Arc::new(Mutex::new(child));
     let cancelled = Arc::new(AtomicBool::new(false));
     *active = Some(ActiveBuild {
@@ -790,28 +1035,62 @@ fn launch_build(
             "Compiling on your machine",
             false,
         );
-        let out = compiler::stream(stdout, app.clone(), project_id.clone(), build_id.clone());
-        let err = compiler::stream(stderr, app.clone(), project_id.clone(), build_id.clone());
         let start = std::time::Instant::now();
         let mut timed_out = false;
-        let clean = loop {
-            if start.elapsed() > Duration::from_secs(300) {
-                timed_out = true;
-                job.terminate();
-                compiler::kill_tree(&mut child.lock().unwrap());
-                break false;
-            }
-            match child.lock().unwrap().try_wait() {
-                Ok(Some(status)) => break status.success(),
-                Ok(None) => (),
-                Err(_) => break false,
-            }
-            std::thread::sleep(Duration::from_millis(60));
+        // Waits for latexmk to finish, passing its output on; true if LaTeX had no errors.
+        let mut finish = |job: &process_job::ProcessJob| {
+            let (stdout, stderr) = {
+                let mut child = child.lock().unwrap();
+                (child.stdout.take().unwrap(), child.stderr.take().unwrap())
+            };
+            let out = compiler::stream(stdout, app.clone(), project_id.clone(), build_id.clone());
+            let err = compiler::stream(stderr, app.clone(), project_id.clone(), build_id.clone());
+            let clean = loop {
+                if start.elapsed() > Duration::from_secs(300) {
+                    timed_out = true;
+                    job.terminate();
+                    compiler::kill_tree(&mut child.lock().unwrap());
+                    break false;
+                }
+                match child.lock().unwrap().try_wait() {
+                    Ok(Some(status)) => break status.success(),
+                    Ok(None) => (),
+                    Err(_) => break false,
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            job.terminate();
+            let _ = out.join();
+            let _ = err.join();
+            (clean, timed_out)
         };
-        job.terminate();
-        let _ = out.join();
-        let _ = err.join();
+        let (mut clean, mut timed_out) = finish(&job);
+        // Errors are always reported by a full build, so a saved preamble can't cause one.
+        let mut retried = false;
+        if fast && !clean && !timed_out {
+            let state = app.state::<AppState>();
+            let mut active = state.build.lock().unwrap();
+            // Cancel takes the same lock, so it stops either this build or the next.
+            let next = active
+                .as_mut()
+                .filter(|build| build.id == build_id && !cancelled.load(Ordering::SeqCst))
+                .and_then(|build| {
+                    preamble::take_used(&tex);
+                    let (next, job) = launch(full_quality, true).ok()?;
+                    *child.lock().unwrap() = next;
+                    build.job = job.clone();
+                    Some(job)
+                });
+            drop(active);
+            if let Some(job) = next {
+                retried = true;
+                (clean, timed_out) = finish(&job);
+            }
+        }
         let cancelled = cancelled.load(Ordering::SeqCst);
+        if (retried || !fast) && !cancelled && !timed_out {
+            preamble::full_build(&tex, clean, retried);
+        }
         let stem = std::path::Path::new(&document)
             .file_stem()
             .unwrap_or_default()
@@ -876,6 +1155,14 @@ fn launch_build(
             },
             success,
         );
+        // With the PDF on screen there is time to make the next builds faster.
+        if plain_preview && clean && !fast && !cancelled {
+            let state = app.state::<AppState>();
+            let busy = state.saving_preamble.try_lock();
+            if busy.is_ok() {
+                let _ = preamble::save(&directory, &tex, &document);
+            }
+        }
     });
     Ok(())
 }
@@ -1112,6 +1399,12 @@ pub fn run() {
             import_files,
             read_binary,
             fetch_packages,
+            finish_package,
+            record_version,
+            list_versions,
+            read_version,
+            name_version,
+            restore_version,
             spelling_languages,
             check_spelling,
             spelling_suggestions,
@@ -1144,8 +1437,21 @@ pub fn run() {
         .expect("Unable to start localTEX")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                if let Some(active) = app.state::<AppState>().build.lock().unwrap().as_ref() {
+                let state = app.state::<AppState>();
+                if let Some(active) = state.build.lock().unwrap().as_ref() {
                     compiler::finish_cancel(active);
+                }
+                // Package installs stop before the app does, so none is left half done.
+                for flag in [&state.setup, &state.later] {
+                    if let Some(stop) = flag.lock().unwrap().as_ref() {
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                }
+                let installing =
+                    || state.setup.lock().unwrap().is_some() || state.later.lock().unwrap().is_some();
+                let asked = std::time::Instant::now();
+                while installing() && asked.elapsed() < Duration::from_secs(8) {
+                    std::thread::sleep(Duration::from_millis(50));
                 }
             }
         });

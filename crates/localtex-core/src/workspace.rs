@@ -1,7 +1,12 @@
 use crate::encoding;
 pub use crate::paths::safe_path;
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::Path, time::SystemTime};
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use walkdir::{DirEntry, WalkDir};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -262,6 +267,29 @@ pub fn last_modified(root: &Path) -> Option<SystemTime> {
         .filter_map(|e| e.metadata().ok()?.modified().ok())
         .max()
         .or_else(|| folder.modified().ok())
+}
+/// The project's text files, each with its size and when it changed, in nanoseconds.
+pub fn text_files(root: &Path) -> Result<Vec<(String, u64, u64)>> {
+    let mut files: Vec<_> = WalkDir::new(root)
+        .into_iter()
+        .filter_entry(project_entry)
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy();
+            e.file_type().is_file()
+                && editable(e.path())
+                && !build_output(&name)
+                && !finder_file(&name)
+        })
+        .take(MAX_FILES)
+        .filter_map(|e| {
+            let info = e.metadata().ok().filter(|info| info.len() <= MAX_TEXT)?;
+            let changed = info.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+            Some((relative(root, e.path()), info.len(), changed.as_nanos() as u64))
+        })
+        .collect();
+    files.sort();
+    Ok(files)
 }
 pub fn inspect(root: &Path) -> Result<Project> {
     let mut files = Vec::new();

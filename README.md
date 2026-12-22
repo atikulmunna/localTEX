@@ -3,18 +3,19 @@
 <p>
   <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="36" alt="Download for Windows"></picture></a>
   &nbsp;
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.2.1/localTEX_0.2.1_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.0/localTEX_0.3.0_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
 </p>
 
-Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.2.1). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
+Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.3.0). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
 
 A LaTeX editor for Windows and Mac that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
 
 ![Four views of localTEX on a Mac: the home screen with every project, a paper beside its compiled PDF, citation suggestions while writing, and the light appearance](docs/localtex-workspace.png)
 
 - **Overleaf-style writing:** a formatting toolbar, live PDF preview, spell check, word count, and jumping between source and PDF.
-- **No account and no cloud.** Your files never leave your computer. localTEX only goes online to download LaTeX packages.
+- **No account and no cloud.** Your files never leave your computer. localTEX only goes online to download LaTeX packages and, on a Mac, to look for a newer version.
 - **Packages handled for you.** When a document uses a package you don't have, localTEX downloads it before compiling.
+- **Version history** (Mac): every project keeps its earlier versions, to compare and restore.
 - **Works with your existing projects** from Overleaf, TeXstudio, TeXworks or VS Code.
 
 ## Install on a Mac
@@ -22,8 +23,8 @@ A LaTeX editor for Windows and Mac that runs entirely on your own computer. Writ
 localTEX runs on Macs with Apple silicon and macOS 26 or later. The window, toolbar, sidebar and menus are the system's own, so they follow your appearance and Liquid Glass settings.
 
 1. Install a LaTeX system: [MacTeX](https://tug.org/mactex/), which has every package, or [TinyTeX](https://yihui.org/tinytex/), which is small. Perl is already part of macOS.
-2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.2.1/localTEX_0.2.1_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
-3. The first launch checks LaTeX and installs the common packages it lacks. With a new TinyTeX that is a download of about 130 MB, and the setup window shows how much has arrived. You can close it and start writing meanwhile. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
+2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.3.0/localTEX_0.3.0_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+3. The first launch checks LaTeX and installs the common packages it lacks. With a new TinyTeX that takes a few seconds on a normal connection. Two large packages follow in the background while you write, about 135 MB together: the tool behind `biblatex` bibliographies, and extra fonts. A document that needs the bibliography tool waits for it, and the status bar shows how much has arrived. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
 
 If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX folder** (for MacTeX, `/Library/TeX/texbin`).
 
@@ -33,6 +34,9 @@ The rest of this guide is written for Windows. On a Mac:
 - The home screen lists every project you have opened, the latest first. Click **Last opened**, **Last modified** or **Title** to sort, or search by name. Removing a project from the list doesn't touch its files. The house button in the toolbar brings you back here.
 - **Import ZIP** on the home screen turns a ZIP file into a project, so there is no need to unpack an Overleaf download (**Menu → Download → Source**) first. You can also drop a ZIP file or a project folder on the home screen.
 - **Share** in the toolbar, or **File → Share…**, saves your work, packs the project into a ZIP file and opens the share menu (AirDrop, Mail, Messages and so on). The ZIP holds the files you see in the sidebar, without build output or hidden folders.
+- **Version history** opens from **File → Version History…** or the clock in the status bar. localTEX keeps a version of the project's text files when you open it and as you save, at most one every five minutes. Pick a version to see what changed, word by word, or everything that has changed since then. Give the important ones a name, and restore one file or all of them; the files as they were are kept as a version too, so a restore can be undone. Versions stay in the project's hidden `.localtex` folder. They thin out after a day, except the ones you named, and images aren't included.
+- **Compiling is faster with pdfLaTeX.** Loading a document's packages often takes longer than typesetting it, so localTEX saves them after the first build and starts the next previews from there until you change the preamble. Exported PDFs are always built in full.
+- **New versions** are announced in the status bar and on the home screen. **localTEX → Check for Updates…** asks right away.
 - Deleted files go to the Trash, spell check uses your Mac's dictionaries, and **Settings → Appearance** can follow the system.
 
 ## Install on Windows
@@ -106,7 +110,7 @@ Click **Compile** (or press **Ctrl+Enter**). The PDF appears on the right and sc
 - **Which file is compiled:** localTEX finds the file with `\documentclass`. If a project has several (an Elsevier template's `highlights.tex`, for example), it uses `main.tex`, and asks you only if it still can't tell. You can change it any time in **Settings → Project → Root document**, or with a `% !TeX root = main.tex` comment at the top of a file.
 - **Errors** show up in the editor next to the line and in the **Problems** panel below, errors first. As in Overleaf, an error LaTeX can recover from (a character it can't print, for example) doesn't cost you the PDF: you get the PDF, and the status bar says how many errors to fix. An error in a bibliography entry says so and quotes the entry. If a build fails outright, the last good PDF stays visible, marked as a previous build.
 - **Figures** can be PNG, JPG or PDF, and EPS figures (common in IEEE and Elsevier templates) are converted automatically when you compile with pdfLaTeX. If figures appear as empty boxes with their file names, the document is using the `draft` option. localTEX notices this and says so above the PDF; **Show figures** changes `draft` to `final` and compiles again (Ctrl+Z undoes it), and the note can be closed if you want draft mode.
-- **Missing packages** are downloaded before compiling. The status bar shows **Getting packages…** while that happens.
+- **Missing packages** are downloaded before compiling. The status bar shows **Getting packages…** while that happens, and on a Mac how much has arrived.
 - **Fast previews.** After the first compile, localTEX reruns only what changed, usually a single LaTeX pass. While you edit, the preview PDF is compressed lightly, which makes compiling several times faster in documents with large images (the preview file is larger as a result).
 - **Export PDF** (above the preview) compiles once more with normal compression, then saves that PDF wherever you like, so the file you share is as small as usual. The working PDF lives in the project's hidden `.localtex` folder.
 
@@ -148,7 +152,7 @@ Your work is saved with **Ctrl+S**, and Auto compile saves too. If localTEX clos
 
 ## Working alongside other editors
 
-A localTEX project is an ordinary folder, so the same folder opens in TeXstudio, VS Code, TeXworks, or Overleaf (zip it and upload it). localTEX only adds a hidden `.localtex` folder for its settings and build output, which other editors ignore.
+A localTEX project is an ordinary folder, so the same folder opens in TeXstudio, VS Code, TeXworks, or Overleaf (zip it and upload it). localTEX only adds a hidden `.localtex` folder for its settings, build output and earlier versions, which other editors ignore.
 
 - Files keep their own line endings and encoding when saved, so they don't show every line as changed in git. Older projects saved in the Windows `latin1` / `ansinew` encoding open and save correctly; the status bar shows the encoding.
 - `% !TeX root` and `% !TeX program` comments work as they do in TeXstudio and VS Code.
@@ -159,6 +163,8 @@ A localTEX project is an ordinary folder, so the same folder opens in TeXstudio,
 ## Privacy
 
 There are no accounts, analytics, AI features or cloud compilation. Fonts and the PDF viewer are built in. localTEX connects to the internet only to download LaTeX packages: during setup, and when a document needs one that isn't installed. You can turn the second one off in **Settings → LaTeX → Download missing packages automatically**; failed builds then offer **Install and compile** instead.
+
+On a Mac, localTEX also reads a [small file on GitHub](docs/versions.json) once a day to see which version is the newest. Nothing about you or your documents is sent with it, and **Settings → Updates** turns it off.
 
 ## Limits
 
@@ -171,6 +177,8 @@ On a Mac, drag localTEX from Applications to the Trash. On Windows, open **Windo
 ## For developers
 
 **Status:** the unit, interface and Rust tests pass, the real-engine tests pass with MiKTeX 26.5 for pdfLaTeX, XeLaTeX and LuaLaTeX, and first-launch setup has been run against a real MiKTeX installation. Installing, upgrading and uninstalling on a clean Windows machine hasn't been tested yet, and the installer isn't code-signed.
+
+Every push is checked on GitHub on Windows and on a Mac, where a second job installs a new TinyTeX, runs the first-launch setup and compiles with every engine. The update notice reads `docs/versions.json`, which a test keeps in step with the download links above.
 
 On a Mac, the unit, interface and Rust tests pass, the real-engine tests pass with TeX Live 2026 for all three engines, and compiling, stopping a build, sharing, deleting and quitting with unsaved work were checked in the real app with TinyTeX, as were first-launch setup, which installs packages with `tlmgr`, and jumping from the source to the PDF. The app isn't notarized.
 
@@ -236,9 +244,11 @@ Both take an optional TeX folder as their first argument. Open a new terminal af
 
 Builds run `latexmk` with `-norc`, so no system, user or project rc file is loaded unless the user trusts the project's own `latexmkrc`; localTEX's output folder and safety options apply either way. Engines are limited to pdfLaTeX, XeLaTeX and LuaLaTeX. latexmk runs with `-f`, so LaTeX keeps going past recoverable errors (as on Overleaf); a PDF written during the build is shown even though latexmk exits with an error, and the Problems list reads only the last LaTeX pass. Preview builds compress lightly, because recompressing large images at the strongest level dominates compile time: pdfLaTeX and LuaLaTeX get `\pdfcompresslevel=1` (LuaTeX: `\pdfvariable compresslevel=1`) through latexmk's `-pretex` and `%P`, and XeLaTeX's `xdvipdfmx` gets `-z 1`. Export builds use the engines' normal compression. Without consent, LaTeX runs in the distributions' default restricted mode (`-shell-restricted`), which allows only a fixed list of safe helpers such as the EPS-to-PDF converter. Full shell escape needs the user's consent, recorded in app data, so copying a project's configuration can't grant it on another PC.
 
-With MiKTeX, missing packages are found with `findtexmf`, which only searches and never opens MiKTeX's install prompt. Each one is fetched by compiling a tiny document that loads it with MiKTeX's installer allowed, so MiKTeX resolves the right package and its dependencies. On a Mac, a TeX Live the user can write to gets its packages from `tlmgr`, which first looks up the package that provides each missing file. On Windows, folders with non-ASCII names are compiled through their Windows short (8.3) names or an ASCII junction, because Perl and MiKTeX can't handle them otherwise; SyncTeX positions are translated back.
+With pdfLaTeX from TeX Live on a Mac, a clean preview build is followed by one that saves TeX's state at `\begin{document}` as a format, in `.localtex/build/format/` (`preamble.rs`). The next previews load it and skip to that line in the source, so line numbers and SyncTeX stay right. A record of every file that went into the format, with its size and time, decides whether it still holds. A fast build that ends with an error is run again in full, so a saved preamble never causes one, and preambles that a format can't carry (ones that write files or change font maps, for example) are always built in full.
 
-Each project's settings live in `.localtex/project.json` (version `1`, optional `root` and `engine`, a `shellEscape` flag, and `latexmkrc`), and build output in `.localtex/build/`. App settings and recovery drafts are stored in the application data folder for `app.localtex.studio`.
+With MiKTeX, missing packages are found with `findtexmf`, which only searches and never opens MiKTeX's install prompt. Each one is fetched by compiling a tiny document that loads it with MiKTeX's installer allowed, so MiKTeX resolves the right package and its dependencies. On a Mac, a TeX Live the user can write to gets its packages from `tlmgr`, which first looks up the package that provides each missing file. `biber` and `cm-super`, nearly all of the first setup's download, are left for afterwards; that download stops and starts again when a project needs something else first. On Windows, folders with non-ASCII names are compiled through their Windows short (8.3) names or an ASCII junction, because Perl and MiKTeX can't handle them otherwise; SyncTeX positions are translated back.
+
+Each project's settings live in `.localtex/project.json` (version `1`, optional `root` and `engine`, a `shellEscape` flag, and `latexmkrc`), build output in `.localtex/build/`, and earlier versions in `.localtex/history/` (`history.rs`): one list of files per version, with equal contents stored once under their hash. App settings and recovery drafts are stored in the application data folder for `app.localtex.studio`.
 
 References: [Tauri Windows packaging](https://v2.tauri.app/distribute/windows-installer/), [CodeMirror](https://codemirror.net/), [PDF.js](https://mozilla.github.io/pdf.js/) (pinned to 6.2.108), [latexmk](https://ctan.org/pkg/latexmk), [MiKTeX installer control](https://docs.miktex.org/manual/miktex-pdftex.html).
 

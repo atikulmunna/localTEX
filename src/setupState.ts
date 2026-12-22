@@ -19,6 +19,8 @@ export interface SetupView {
   miktex: boolean | null;
   installs: boolean | null;
   installed: string[];
+  /** Large packages still arriving in the background. */
+  later: string[];
 }
 
 export const setupSteps: { id: SetupStep; title: string; waiting: string }[] =
@@ -61,6 +63,7 @@ export function idleSetup(): SetupView {
     miktex: null,
     installs: null,
     installed: [],
+    later: [],
   };
 }
 export function beginSetup(view: SetupView, runId: string): SetupView {
@@ -115,6 +118,7 @@ export function applySetupEvent(view: SetupView, event: SetupEvent): SetupView {
             miktex: event.outcome.miktex,
             installs: event.outcome.installs,
             installed: event.outcome.installed,
+            later: event.outcome.later ?? [],
           }
         : {
             ...view,
@@ -131,8 +135,17 @@ export function applySetupEvent(view: SetupView, event: SetupEvent): SetupView {
   }
 }
 
+/** What the packages that arrive after setup are for. */
+export const laterNames: Record<string, string> = {
+  biber: "the bibliography tool",
+  "cm-super": "the extra fonts",
+};
 /** "3 of 12", or "42 of 131 MB". */
-export function stepAmount({ done = 0, total = 0, bytes }: StepView): string {
+export function stepAmount({
+  done = 0,
+  total = 0,
+  bytes,
+}: Partial<StepView>): string {
   const shown = Math.min(done, total);
   if (!bytes) return `${shown} of ${total}`;
   // Small downloads keep a decimal, so they don't read "0 of 1 MB".

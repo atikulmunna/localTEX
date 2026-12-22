@@ -45,6 +45,9 @@ pub enum Quality {
     /// Light compression while editing: several times faster with large images, at the
     /// cost of a larger PDF.
     Preview,
+    /// A preview that starts from the document's saved preamble (pdfLaTeX only; see
+    /// `preamble`).
+    Fast,
     /// The engine's normal compression, for a PDF to share.
     Final,
 }
@@ -184,8 +187,11 @@ pub fn configure_latexmk(
     // latexmk runs before the document (its %P placeholder); XeTeX leaves compression to
     // xdvipdfmx, whose command gets -z 1. The PDF's name and SyncTeX data don't change.
     let pretex = match (quality, engine) {
-        (Quality::Preview, "pdflatex") => Some(r"\pdfcompresslevel=1"),
-        (Quality::Preview, "lualatex") => Some(r"\pdfvariable compresslevel=1"),
+        (Quality::Preview, "pdflatex") => Some(r"\pdfcompresslevel=1".to_string()),
+        (Quality::Fast, "pdflatex") => {
+            Some(format!(r"\pdfcompresslevel=1{}", crate::preamble::BODY))
+        }
+        (Quality::Preview, "lualatex") => Some(r"\pdfvariable compresslevel=1".to_string()),
         _ => None,
     };
     if quality == Quality::Preview && engine == "xelatex" {
@@ -193,7 +199,14 @@ pub fn configure_latexmk(
             .arg("$xdvipdfmx = q/xdvipdfmx -z 1 -E -o %D %O %S/");
     }
     let source = if pretex.is_some() { "%P" } else { "%S" };
+    let fast = quality == Quality::Fast && engine == "pdflatex";
+    if fast {
+        // TeX finds formats by name. The empty last entry stands for the usual folders.
+        cmd.env("TEXFORMATS", format!("./{}:", crate::preamble::FOLDER));
+        cmd.arg(format!("-pdflatex=pdflatex -fmt={} %O %P", crate::preamble::FORMAT));
+    }
     match installer {
+        _ if fast => &mut cmd,
         Installer::Disabled => cmd.arg(format!(
             "-{engine}={engine}{wide} --disable-installer %O {source}"
         )),
@@ -204,7 +217,7 @@ pub fn configure_latexmk(
     };
     if let Some(code) = pretex {
         // latexmk's own engine commands (TeX Live) switch to %P with -usepretex.
-        cmd.arg(if installer == Installer::Unsupported {
+        cmd.arg(if installer == Installer::Unsupported && !fast {
             format!("-usepretex={code}")
         } else {
             format!("-pretex={code}")
@@ -880,6 +893,9 @@ mod tests {
         // TeX Live keeps latexmk's own engine commands, switched to the pre-document code.
         let live = args("pdflatex", Installer::Unsupported, None, Quality::Preview);
         assert!(has(&live, r"-usepretex=\pdfcompresslevel=1"));
+        let fast = args("pdflatex", Installer::Unsupported, None, Quality::Fast);
+        assert!(has(&fast, "-pdflatex=pdflatex -fmt=localtex %O %P"));
+        assert!(has(&fast, r"-pretex=\pdfcompresslevel=1\localtexbody"));
         assert!(!live.iter().any(|a| a.starts_with("-pdflatex=")));
     }
 }

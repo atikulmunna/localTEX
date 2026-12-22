@@ -10,6 +10,7 @@ import { Modal } from "./Modal";
 import { latexDownload, mac } from "./platform";
 import {
   firstLine,
+  laterNames,
   setupProgress,
   setupSteps,
   stepAmount,
@@ -18,6 +19,13 @@ import {
 
 // macOS comes with Perl.
 const perlDownload = "https://strawberryperl.com/";
+
+/** "The bibliography tool and the extra fonts are" */
+function laterText(packages: string[]) {
+  const text = packages.map((name) => laterNames[name] ?? name).join(" and ");
+  const plural = packages.length > 1 || text.endsWith("s");
+  return `${text[0].toUpperCase()}${text.slice(1)} ${plural ? "are" : "is"}`;
+}
 
 interface Props {
   view: SetupView;
@@ -55,7 +63,11 @@ export function SetupDialog({
                 view.installed.length
                   ? `Installed ${view.installed.length} package${view.installed.length === 1 ? "" : "s"}.`
                   : "Every common package was already installed."
-              } Compiling now starts right away.`
+              } Compiling now starts right away.${
+                view.later.length
+                  ? ` ${laterText(view.later)} still downloading in the background, which doesn’t hold you up.`
+                  : ""
+              }`
             : `localTEX installs the packages most papers use, so your first compile is quick. This runs once and can take a few minutes. Packages download from ${mac ? "TeX Live" : "MiKTeX"}’s servers.`}
         </p>
         <div

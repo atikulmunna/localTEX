@@ -34,8 +34,8 @@ fn main() {
     let seconds = started.elapsed().as_secs_f32();
     match result {
         Ok(outcome) => println!(
-            "Ready in {seconds:.1}s: {} (installed: {:?})",
-            outcome.distribution, outcome.installed
+            "Ready in {seconds:.1}s: {} (installed: {:?}, left for later: {:?})",
+            outcome.distribution, outcome.installed, outcome.later
         ),
         Err(failure) => {
             println!(

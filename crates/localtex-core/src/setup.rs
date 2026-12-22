@@ -144,6 +144,8 @@ pub struct Outcome {
     /// Whether localTEX can install packages into this distribution.
     pub installs: bool,
     pub installed: Vec<String>,
+    /// Large packages still to be installed in the background (see `texlive`).
+    pub later: Vec<String>,
 }
 
 /// Runs one external command, reporting its output; returns (success, output tail).
@@ -311,9 +313,10 @@ fn run_with(
         return Err(stopped(Step::Packages));
     }
     let mut installed = Vec::new();
+    let mut later = Vec::new();
     let installs = miktex || tlmgr();
     if installs && !miktex {
-        installed = tex_live_packages(directory, exec, report)?;
+        (installed, later) = tex_live_packages(directory, exec, report)?;
     } else if !miktex {
         report(Event::Step {
             step: Step::Packages,
@@ -479,15 +482,17 @@ fn run_with(
         miktex,
         installs,
         installed,
+        later,
     })
 }
 
 /// Step 2 for a TeX Live the user can write to: tlmgr installs what is missing in one go.
+/// Returns what it installed, and the large packages it leaves for later.
 fn tex_live_packages(
     directory: &Option<String>,
     exec: &mut Exec,
     report: &mut dyn FnMut(Event),
-) -> std::result::Result<Vec<String>, Failure> {
+) -> std::result::Result<(Vec<String>, Vec<String>), Failure> {
     let step = Step::Packages;
     report(Event::Step {
         step,
@@ -518,39 +523,28 @@ fn tex_live_packages(
             ))
         }
     }
-    let missing: Vec<&str> = texlive::COMMON_PACKAGES
-        .iter()
-        .copied()
-        .filter(|name| !present.contains(*name))
-        .collect();
+    let absent = |names: &[&'static str]| -> Vec<&'static str> {
+        names
+            .iter()
+            .copied()
+            .filter(|name| !present.contains(*name))
+            .collect()
+    };
+    let missing = absent(texlive::COMMON_PACKAGES);
+    let later = absent(texlive::LATER_PACKAGES);
     if !missing.is_empty() {
         report(Event::Step {
             step,
             state: StepState::Running,
             text: "Contacting TeX Live’s package server".into(),
         });
-        // Its own folder shows how much has arrived, and leaves nothing behind when stopped.
-        let temporary =
-            tempfile::tempdir().map_err(|e| fail(step, Problem::Download, e.to_string()))?;
-        let install = texlive::install(directory, &missing, temporary.path());
-        let mut download = texlive::Download::default();
-        let mut measured: Option<Instant> = None;
         let mut last = None;
-        match exec(install, Duration::from_secs(30 * 60), &mut |output| {
-            if let Output::Line(line) = output {
+        match texlive::install_reporting(directory, &missing, exec, &mut |line, download| {
+            if let Some(line) = line {
                 report(Event::Line { text: line.into() });
-                download.line(line);
             }
-            if download.total == 0
-                || measured.is_some_and(|at| at.elapsed() < Duration::from_millis(200))
-                    && !download.finishing
-            {
-                return;
-            }
-            measured = Some(Instant::now());
-            download.measure(temporary.path());
             let now = (download.done(), download.finishing);
-            if last == Some(now) {
+            if download.total == 0 || last == Some(now) {
                 return;
             }
             last = Some(now);
@@ -561,7 +555,7 @@ fn tex_live_packages(
                 bytes: true,
                 text: if download.finishing {
                     "Adding the packages to TeX Live’s file list".into()
-                } else if now.0 == download.total {
+                } else if download.arrived() {
                     "Unpacking the packages".into()
                 } else {
                     "Downloading packages".into()
@@ -591,7 +585,8 @@ fn tex_live_packages(
             n => format!("Installed {n} packages"),
         },
     });
-    Ok(missing.into_iter().map(String::from).collect())
+    let owned = |names: Vec<&str>| names.into_iter().map(String::from).collect();
+    Ok((owned(missing), owned(later)))
 }
 
 #[cfg(test)]
@@ -880,6 +875,7 @@ mod tests {
         .unwrap();
         assert!(outcome.installs && !outcome.miktex);
         assert_eq!(outcome.installed, ["siunitx", "synctex"]);
+        assert_eq!(outcome.later, ["biber", "cm-super"]);
         assert_eq!(installs, [["install", "siunitx", "synctex"]]);
         let shown: Vec<_> = events
             .iter()

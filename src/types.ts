@@ -62,6 +62,8 @@ export interface SetupOutcome {
   /** Whether localTEX can install packages into this distribution. */
   installs: boolean;
   installed: string[];
+  /** Large packages that arrive in the background once setup is done. */
+  later?: string[];
 }
 export interface SetupFailure {
   step: SetupStep;
@@ -94,6 +96,24 @@ export interface SetupStatus {
   distribution: string | null;
   miktex: boolean | null;
   installs: boolean | null;
+  later?: string[];
+}
+/** The project's text files as they were at some time. */
+export interface Version {
+  time: number;
+  name: string | null;
+  /** The time of the version it was restored from. */
+  restored: number | null;
+  /** What is different from the version before it. */
+  changes: Record<string, "added" | "edited" | "removed">;
+  files: string[];
+}
+/** How far a package download is, in bytes. */
+export interface PackageProgress {
+  /** Whether this is the background download that follows setup. */
+  later: boolean;
+  done: number;
+  total: number;
 }
 export interface BuildEvent {
   projectId: string;

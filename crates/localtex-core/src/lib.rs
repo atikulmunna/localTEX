@@ -1,6 +1,8 @@
 pub mod encoding;
 pub mod fetch;
+pub mod history;
 pub mod paths;
+pub mod preamble;
 pub mod process;
 pub mod process_job;
 pub mod setup;

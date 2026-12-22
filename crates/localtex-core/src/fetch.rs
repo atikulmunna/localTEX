@@ -78,6 +78,7 @@ pub fn fetch(
     engine: &str,
     files: &[String],
     miktex: bool,
+    progress: &mut dyn FnMut(&texlive::Download),
 ) -> Result<Fetched> {
     if !process::ENGINES.contains(&engine) {
         return Err("Unsupported LaTeX engine.".into());
@@ -85,7 +86,12 @@ pub fn fetch(
     let mut result = Fetched::default();
     let missing = missing(directory, files, miktex);
     if !miktex {
-        return texlive::fetch(directory, missing, |file| installed(directory, file, false));
+        return texlive::fetch(
+            directory,
+            missing,
+            |file| installed(directory, file, false),
+            progress,
+        );
     }
     if missing.is_empty() {
         return Ok(result);
@@ -157,7 +163,7 @@ mod tests {
         let directory = std::env::var("LOCALTEX_TOOL_DIRECTORY").ok();
         let miktex = process::is_miktex(&directory, "pdflatex").unwrap();
         let files = ["algorithm2e.sty".to_string()];
-        let fetched = fetch(&directory, "pdflatex", &files, miktex).unwrap();
+        let fetched = fetch(&directory, "pdflatex", &files, miktex, &mut |_| {}).unwrap();
         assert!(
             fetched.failed.is_empty() && installed(&directory, "algorithm2e.sty", miktex),
             "{fetched:?}"

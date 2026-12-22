@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpCircle,
   FileArchive,
   FileText,
   Files,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { timeAgo } from "./time";
+import type { Update } from "./updates";
 
 type Column = "title" | "opened" | "modified";
 interface Row {
@@ -34,6 +36,9 @@ interface Props {
   onReveal: (path: string) => void;
   onRemove: (path: string) => void;
   onHelp: () => void;
+  /** A newer localTEX, if there is one. */
+  update: Update | null;
+  onUpdate: () => void;
 }
 const columns: { id: Column; label: string }[] = [
   { id: "title", label: "Title" },
@@ -57,6 +62,8 @@ export function Home({
   onReveal,
   onRemove,
   onHelp,
+  update,
+  onUpdate,
 }: Props) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ by: Column; down: boolean }>({
@@ -118,6 +125,11 @@ export function Home({
           <small>{recent.length}</small>
         </div>
         <footer>
+          {update && (
+            <button className="home-update" onClick={onUpdate}>
+              <ArrowUpCircle size={15} /> localTEX {update.version} is out
+            </button>
+          )}
           <button className="text-button" onClick={onHelp}>
             Keyboard shortcuts
           </button>

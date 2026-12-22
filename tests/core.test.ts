@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { newer, newerVersion } from "../src/updates.ts";
+import { diffText, type DiffRow } from "../src/diff.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -9,6 +12,7 @@ import {
   mainDocument,
   missingFiles,
   nonProse,
+  needsBiber,
   requiredFiles,
   outline,
   projectSymbols,
@@ -505,4 +509,57 @@ test("the project list shows recent times in words and older ones as dates", () 
   assert.equal(ago(100 * 86400), "Sep 13, 2026");
   // A clock that is slightly behind the file system's never shows the future.
   assert.equal(ago(-5), "just now");
+});
+test("only biblatex documents that use biber wait for it", () => {
+  const doc = (text: string, path = "main.tex") => ({ path, text, revision: "1", encoding: "UTF-8" });
+  assert.ok(needsBiber([doc("\\usepackage[style=apa]{csquotes, biblatex}")]));
+  assert.ok(needsBiber([doc("Hi"), doc("\\addbibresource{refs.bib}", "setup.tex")]));
+  assert.ok(!needsBiber([doc("\\usepackage[backend=bibtex]{biblatex}")]));
+  assert.ok(!needsBiber([doc("% \\usepackage{biblatex}\n\\bibliography{refs}")]));
+  assert.ok(!needsBiber([doc("\\usepackage{biblatex}", "notes.md")]));
+});
+test("a comparison rebuilds both texts and marks only the words that changed", () => {
+  const before = "a\nb\nc\nd\ne\nThe yield was good in most seasons.\nf";
+  const after = "a\nb\nc\nd\ne\nThe yield was good in every single season.\nf\ng";
+  const text = (rows: DiffRow[], kind: string) =>
+    rows
+      .flatMap((r) =>
+        r.kind !== "gap" && (r.kind === "same" || r.kind === kind) ? [r.parts.map((p) => p.text).join("")] : [],
+      )
+      .join("\n");
+  const all = diffText(before, after, 100);
+  assert.equal(text(all, "removed"), before);
+  assert.equal(text(all, "added"), after);
+  const rows = diffText(before, after);
+  assert.deepEqual(rows[0], { kind: "gap", lines: 2 });
+  const marked = rows.flatMap((r) =>
+    r.kind === "gap" ? [] : r.parts.filter((p) => p.changed).map((p) => [r.kind, p.text]),
+  );
+  assert.deepEqual(marked, [
+    ["removed", "most seasons"],
+    ["added", "every single season"],
+  ]);
+  assert.deepEqual(diffText(before, before), []);
+  // Texts with nothing in common are replaced as a whole, quickly.
+  const lines = (word: string) => Array.from({ length: 5000 }, (_, i) => `${word} ${i}`).join("\n");
+  assert.equal(diffText(lines("x"), lines("y")).length, 10000);
+});
+test("only a later version for this system counts as an update", () => {
+  const offered = { mac: "0.10.0", windows: "0.4.0" };
+  assert.deepEqual(newerVersion(offered, "0.2.1", "mac"), {
+    version: "0.10.0",
+    url: "https://github.com/atikulmunna/localTEX/releases/tag/v0.10.0",
+  });
+  assert.equal(newerVersion(offered, "0.2.1", "windows")?.version, "0.4.0");
+  assert.equal(newerVersion(offered, "0.10.0", "mac"), null);
+  for (const wrong of [null, [], "0.9.0", {}, { mac: 9 }, { mac: "1.0.0/../../evil" }])
+    assert.equal(newerVersion(wrong, "0.2.1", "mac"), null);
+  assert.ok(newer("1.0.0", "0.99.99") && !newer("0.2.1", "0.2.1") && !newer("0.2.0", "0.2.1"));
+});
+test("the versions the app looks up are the ones the README offers", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const offered = JSON.parse(read("docs/versions.json"));
+  const links = (pattern: RegExp) => [...new Set([...read("README.md").matchAll(pattern)].map((m) => m[1]))];
+  assert.deepEqual(links(/localTEX_([\d.]+)_aarch64\.dmg/g), [offered.mac]);
+  assert.deepEqual(links(/localTEX_([\d.]+)_x64-setup\.exe/g), [offered.windows]);
 });

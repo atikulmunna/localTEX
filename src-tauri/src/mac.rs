@@ -306,6 +306,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     let save = item("save", "Save All", "Cmd+S")?;
     let export = item("export", "Export PDF…", "Cmd+Shift+E")?;
     let share = plain("share", "Share…")?;
+    let history = plain("history", "Version History…")?;
     let find = item("find", "Find…", "Cmd+F")?;
     let search = item("search", "Find in Project…", "Cmd+Shift+F")?;
     let bold = item("bold", "Bold", "Cmd+B")?;
@@ -328,6 +329,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     };
     let application = SubmenuBuilder::new(app, "localTEX")
         .about(Some(about))
+        .item(&plain("updates", "Check for Updates…")?)
         .separator()
         .item(&item("settings", "Settings…", "Cmd+,")?)
         .item(&plain("setup", "Set Up LaTeX…")?)
@@ -348,7 +350,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         .separator()
         .items(&[&new_file, &add_files])
         .separator()
-        .items(&[&save, &export, &share])
+        .items(&[&save, &history, &export, &share])
         .separator()
         .item(&item("close-tab", "Close Tab", "Cmd+W")?)
         .item(&close_project)
@@ -396,7 +398,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     help.set_as_help_menu_for_nsapp()?;
     let state = MenuState {
         needs_project: vec![
-            new_file, add_files, close_project, save, share, find, search, bold, italic, comment, files, outline, compile,
+            new_file, add_files, close_project, save, share, history, find, search, bold, italic, comment, files, outline, compile,
         ],
         stop,
         pdf: vec![export, sync],

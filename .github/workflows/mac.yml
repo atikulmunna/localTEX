@@ -1,0 +1,51 @@
+name: Mac desktop checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    # The app needs macOS 26, and is built for Apple silicon.
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Check frontend and core behavior
+        run: npm run check
+      - name: Install test browser
+        run: npx playwright install chromium
+      - name: Exercise the browser preview
+        run: npm run test:e2e
+      - name: Build the disk image
+        run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localtex-mac-not-notarized
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: mac-test-traces
+          path: test-results/
+  latex:
+    # Depends on the TeX Live servers, so it is kept apart from the checks above.
+    name: real LaTeX
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      LOCALTEX_TOOL_DIRECTORY: /Users/runner/Library/TinyTeX/bin/universal-darwin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install TinyTeX
+        run: curl -fsSL https://yihui.org/tinytex/install-bin-unix.sh | sh
+      - name: Run localTEX's first setup
+        run: cargo run --manifest-path crates/localtex-core/Cargo.toml --example setup -- "$LOCALTEX_TOOL_DIRECTORY"
+      - name: Compile with every engine
+        run: cargo test --manifest-path crates/localtex-core/Cargo.toml -- --include-ignored

@@ -149,6 +149,91 @@ This is a multi-file research paper. See Figure~\ref{fig:test}.
 fn pdflatex_multifile_unicode_project() {
     compile_fixture("pdflatex");
 }
+/// Builds from a saved preamble must give what a full build gives, and go stale with it.
+#[test]
+#[ignore = "Requires configured pdfLaTeX, latexmk and SyncTeX"]
+#[cfg(not(windows))]
+fn a_saved_preamble_builds_the_same_document() {
+    use localtex_core::preamble;
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path().canonicalize().unwrap().join("Research বাংলা with spaces");
+    fs::create_dir_all(root.join(".localtex/build")).unwrap();
+    let source = r"\documentclass{article}
+\usepackage{amsmath,hyperref}
+\input{macros}
+\title{A \project}\author{\jobname}\date{\today}
+\begin{document}
+\maketitle
+\section{One}\label{one} See \ref{two}.
+\begin{verbatim}
+\begin{document}
+\end{verbatim}
+\section{Two}\label{two} The end of \project.
+\end{document}
+";
+    fs::write(root.join("main.tex"), source).unwrap();
+    fs::write(root.join("macros.tex"), r"\newcommand{\project}{Garden}").unwrap();
+    let directory = std::env::var("LOCALTEX_TOOL_DIRECTORY").ok();
+    let build = |quality: Quality, force: bool| {
+        let mut cmd = configure_latexmk(
+            &directory, "pdflatex", &root, "main.tex", Some(".localtex/build"), false,
+            Installer::Unsupported, None, quality,
+        )
+        .unwrap();
+        if force {
+            cmd.arg("-g");
+        }
+        let (ok, log) = output_timeout(cmd, Duration::from_secs(90)).unwrap();
+        assert!(ok, "{log}");
+        log
+    };
+    // Where each line of the source is on the page, and how much was written.
+    let result = || {
+        let places: Vec<_> = [6, 7, 9, 11]
+            .iter()
+            .map(|line| {
+                let mut sync = command(executable(&directory, "synctex"));
+                apply_path(&mut sync, &directory);
+                sync.current_dir(&root).args([
+                    "view", "-i", &format!("{line}:0:./main.tex"), "-o", ".localtex/build/main.pdf",
+                ]);
+                let (_, text) = output_timeout(sync, Duration::from_secs(10)).unwrap();
+                text.lines()
+                    .filter(|l| ["Page:", "x:", "y:", "h:", "v:"].iter().any(|k| l.starts_with(k)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        assert!(places.iter().all(|place| place.contains("Page:1")), "{places:?}");
+        let aux = fs::read_to_string(root.join(".localtex/build/main.aux")).unwrap();
+        (places, aux)
+    };
+    build(Quality::Preview, false);
+    let full = result();
+    assert!(!preamble::ready(&root, "main.tex"));
+    preamble::save(&directory, &root, "main.tex").unwrap();
+    assert!(preamble::ready(&root, "main.tex"));
+    fs::remove_file(root.join(".localtex/build/main.pdf")).unwrap();
+    let log = build(Quality::Fast, true);
+    assert!(log.contains("-fmt=localtex") && !log.contains("hyperref.sty"), "{log}");
+    assert_eq!(result(), full);
+    // A changed macro file ends it, and a forced full build picks the change up.
+    preamble::mark_used(&root);
+    fs::write(root.join("macros.tex"), r"\newcommand{\project}{Greenhouse}").unwrap();
+    assert!(!preamble::ready(&root, "main.tex"));
+    build(Quality::Preview, preamble::take_used(&root));
+    assert_ne!(result(), full);
+    preamble::save(&directory, &root, "main.tex").unwrap();
+    assert!(preamble::ready(&root, "main.tex"));
+    // A preamble that writes a file as it loads is left to full builds.
+    fs::write(
+        root.join("macros.tex"),
+        r"\newcommand{\project}{Shed}\newwrite\list\immediate\openout\list=\jobname.lst",
+    )
+    .unwrap();
+    preamble::save(&directory, &root, "main.tex").unwrap();
+    assert!(!preamble::ready(&root, "main.tex"));
+}
 #[test]
 #[ignore = "Requires configured XeLaTeX, latexmk, BibTeX and SyncTeX"]
 fn xelatex_multifile_unicode_project() {

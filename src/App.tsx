@@ -23,6 +23,8 @@ import {
   Hash,
   ImageOff,
   ListTree,
+  ArrowUpCircle,
+  History as HistoryIcon,
   Loader2,
   LocateFixed,
   Maximize2,
@@ -48,6 +50,9 @@ import { api, desktop } from "./api";
 import { Editor, clearEditorStates, forgetEditorState } from "./Editor";
 import { PdfPreview } from "./PdfPreview";
 import { Modal } from "./Modal";
+import { HistoryDialog } from "./History";
+import { PackageStatus } from "./PackageStatus";
+import { useUpdates } from "./updates";
 import { SetupDialog } from "./Setup";
 import { Home } from "./Home";
 import { FileGlyph, FileTree, previewable } from "./FileTree";
@@ -65,6 +70,7 @@ import {
   countWords,
   diagnostics,
   draftFigures,
+  needsBiber,
   requiredFiles,
   missingFiles,
   outline,
@@ -163,6 +169,7 @@ export default function App() {
     | "setup"
     | "folder"
     | "main"
+    | "history"
     | null
   >(null);
   const modalRef = useRef(modal);
@@ -193,12 +200,23 @@ export default function App() {
   const [downloadPackages, setDownloadPackages] = useState(() =>
     readPreference("downloadPackages", true),
   );
+  const [updateNotices, setUpdateNotices] = useState(() =>
+    readPreference("updateNotices", true),
+  );
   const downloadRef = useRef(downloadPackages);
   downloadRef.current = downloadPackages;
   // Package and class files already checked this session, and the download in progress.
   const checkedFiles = useRef(new Set<string>());
   const packageFetch = useRef<Promise<void> | null>(null);
   const [fetchingPackages, setFetchingPackages] = useState(false);
+  // Large packages that setup left for later: the one arriving now, and what waits for each.
+  const [laterPackage, setLaterPackage] = useState<string | null>(null);
+  const laterRuns = useRef(new Map<string, Promise<boolean>>());
+  const laterQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // Whether the build that is starting waits for a download, not yet for LaTeX.
+  const waitingForPackages = useRef(false);
+  // Whether the next manual build runs every tool again, whatever changed.
+  const runAll = useRef(false);
   const [spellcheck, setSpellcheck] = useState(() =>
     readPreference("spellcheck", true),
   );
@@ -324,6 +342,18 @@ export default function App() {
     (message: unknown) => setNotice(String(message)),
     [],
   );
+  const updates = useUpdates(desktop && updateNotices, (update) =>
+    notify(`localTEX ${update.version} is out. Settings has a link to it.`),
+  );
+  async function checkForUpdate() {
+    try {
+      const update = await updates.check();
+      if (update) openUrl(update.url);
+      else notify(`localTEX ${updates.current} is the newest version.`);
+    } catch {
+      notify("Couldn’t look for a new version. Check your connection and try again.");
+    }
+  }
   function updateProject(p: Project | null) {
     projectRef.current = p;
     setProject(p);
@@ -401,6 +431,8 @@ export default function App() {
     setDirtyVersion((v) => v + 1);
     setSavedAt("All changes saved");
     refreshIndex();
+    // Version history. Opening it reports a problem; saving works without it.
+    if (desktop && saved.length) void api.recordVersion(p.id, null, false).catch(() => {});
     void ensurePackages(saved);
     if (scheduleBuild) scheduleAutoCompile();
   }
@@ -453,11 +485,37 @@ export default function App() {
       else if (next.failure?.problem !== "cancelled")
         notify("LaTeX setup needs attention. Open it from the top bar.");
     }
-    if (next.status === "ready") void actions.current.packages();
+    if (next.status === "ready") {
+      void actions.current.packages();
+      next.later.forEach((name) => void finishPackage(name));
+    }
     if (buildAfterSetup.current) {
       buildAfterSetup.current = false;
       void actions.current.build();
     }
+  }
+  /**
+   * Downloads a large package that setup left for later, one at a time. Resolves to
+   * whether it is there; if not, the next launch or a document that needs it tries again.
+   */
+  function finishPackage(name: string): Promise<boolean> {
+    const running = laterRuns.current.get(name);
+    if (running) return running;
+    const run = laterQueue.current.then(async () => {
+      setLaterPackage(name);
+      const done = await api.finishPackage(name).catch(() => false);
+      laterRuns.current.delete(name);
+      setLaterPackage(null);
+      if (done)
+        updateSetup({
+          ...setupRef.current,
+          later: setupRef.current.later.filter((other) => other !== name),
+        });
+      return done;
+    });
+    laterRuns.current.set(name, run);
+    laterQueue.current = run;
+    return run;
   }
   /**
    * Downloads the packages and classes the documents load and LaTeX lacks, before they
@@ -512,7 +570,7 @@ export default function App() {
     if (autoTimer.current) clearTimeout(autoTimer.current);
     if (draftTimer.current) clearTimeout(draftTimer.current);
     if (indexTimer.current) clearTimeout(indexTimer.current);
-    if (buildId.current || startingBuild.current) {
+    if (buildId.current || (startingBuild.current && !waitingForPackages.current)) {
       notify("Cancel the current build before leaving this project.");
       return false;
     }
@@ -607,6 +665,8 @@ export default function App() {
     setBusy(true);
     try {
       const p = await api.open(directory);
+      // The files as they are now, before anything is edited.
+      void api.recordVersion(p.id, null, true).catch(() => {});
       clearEditorStates();
       buffers.current.clear();
       setTabs([]);
@@ -854,7 +914,20 @@ export default function App() {
           );
         return false;
       }
+      waitingForPackages.current = true;
       if (packageFetch.current) await packageFetch.current;
+      if (setupRef.current.later.includes("biber") && needsBiber(currentDocs())) {
+        if (!automatic)
+          notify(
+            "This document needs the bibliography tool, which is still downloading. Your build starts as soon as it’s here.",
+          );
+        if (!(await finishPackage("biber")))
+          notify(
+            "Couldn’t download the bibliography tool, so references will be missing. Check your connection, then compile again.",
+          );
+      }
+      waitingForPackages.current = false;
+      if (projectRef.current?.id !== p.id) return false;
       // MiKTeX fetches missing files during the build; TeX Live needs them installed first.
       if (install && setupRef.current.miktex === false) {
         setFetchingPackages(true);
@@ -868,6 +941,11 @@ export default function App() {
       }
       // Capture before asynchronous saving so edits made during the save mark the PDF stale.
       const serial = editSerial.current;
+      // After an edit latexmk sees for itself what has to run. Compiling again without one
+      // means "run everything", as it does after a failed build or a settings change.
+      const edited =
+        buildStatus === "success" && serial !== buildSerial.current && !runAll.current;
+      runAll.current = false;
       await saveAll(false);
       const id = crypto.randomUUID();
       buildId.current = id;
@@ -883,7 +961,7 @@ export default function App() {
         options.root,
         options.engine,
         settings.toolDirectory,
-        !automatic ||
+        (!automatic && !edited) ||
           install ||
           buildStatus === "failed" ||
           buildStatus === "cancelled",
@@ -900,6 +978,12 @@ export default function App() {
       return false;
     } finally {
       startingBuild.current = false;
+      waitingForPackages.current = false;
+      // Another project was opened while this build waited; its own build comes next.
+      if (projectRef.current?.id !== p.id && queued.current) {
+        queued.current = false;
+        void actions.current.build(true);
+      }
     }
   }
   async function buildEvent(event: BuildEvent) {
@@ -1038,6 +1122,7 @@ export default function App() {
     if (!project) return;
     try {
       const config = { ...project.config, ...change };
+      runAll.current = true;
       if (desktop) await api.config(project.id, config);
       updateProject({ ...project, config });
       editSerial.current++;
@@ -1386,6 +1471,10 @@ export default function App() {
       case "setup":
       case "help":
         return setModal(action);
+      case "updates":
+        return void checkForUpdate();
+      case "history":
+        return projectRef.current ? setModal(action) : undefined;
       case "new-project":
         return setModal("new");
       case "open":
@@ -1470,9 +1559,10 @@ export default function App() {
   }, [autoCompile]);
   useEffect(() => {
     persist("downloadPackages", downloadPackages);
+    persist("updateNotices", updateNotices);
     persist("spellcheck", spellcheck);
     persist("spellLanguage", spellLanguage);
-  }, [downloadPackages, spellcheck, spellLanguage]);
+  }, [downloadPackages, updateNotices, spellcheck, spellLanguage]);
   useEffect(() => {
     if (desktop) void api.spellingLanguages().then(setSpellLanguages).catch(() => {});
   }, []);
@@ -1498,8 +1588,12 @@ export default function App() {
           distribution: status.distribution ?? undefined,
           miktex: status.miktex,
           installs: status.installs,
+          later: status.later ?? [],
         };
-        if (status.complete) updateSetup({ ...known, status: "ready" });
+        if (status.complete) {
+          updateSetup({ ...known, status: "ready" });
+          known.later.forEach((name) => void finishPackage(name));
+        }
         else if (status.running)
           updateSetup({ ...known, status: "running", runId: null });
         else {
@@ -1650,11 +1744,17 @@ export default function App() {
       hint: "",
       run: () => showSideTab("search"),
     },
+    ...(desktop && project
+      ? [{ label: "Version history", hint: "", run: () => setModal("history") }]
+      : []),
     {
       label: "Settings",
       hint: "",
       run: () => setModal("settings"),
     },
+    ...(desktop
+      ? [{ label: "Check for updates", hint: "", run: () => void checkForUpdate() }]
+      : []),
     {
       label: "Set up LaTeX",
       hint: "",
@@ -1895,6 +1995,8 @@ export default function App() {
           onReveal={(path) => void revealItemInDir(path).catch(notify)}
           onRemove={(path) => void forgetProject(path)}
           onHelp={() => setModal("help")}
+          update={updates.update}
+          onUpdate={() => openUrl(updates.update!.url)}
         />
       ) : !project ? (
         <main className="welcome">
@@ -2500,15 +2602,33 @@ export default function App() {
               </span>
               <ChevronRight size={13} />
             </button>
-            {fetchingPackages && (
-              <span className="status-fetch" role="status" aria-live="polite">
-                <Loader2 className="spin" size={13} /> Getting packages…
+            {desktop && (
+              <PackageStatus fetching={fetchingPackages} later={laterPackage} />
+            )}
+            {desktop ? (
+              <button
+                className="status-saved"
+                title="Version history"
+                onClick={() => setModal("history")}
+              >
+                <HistoryIcon size={13} />
+                <span>{dirty ? "Unsaved changes" : savedAt}</span>
+              </button>
+            ) : (
+              <span className="status-saved">
+                {dirty ? "Unsaved changes" : savedAt}
               </span>
             )}
-            <span className="status-saved">
-              {dirty ? "Unsaved changes" : savedAt}
-            </span>
             <span className="status-spacer" />
+            {updates.update && (
+              <button
+                className="status-update"
+                title="See what’s new and download it"
+                onClick={() => openUrl(updates.update!.url)}
+              >
+                <ArrowUpCircle size={13} /> localTEX {updates.update.version} is out
+              </button>
+            )}
             {buildOptions.root && (
               <span
                 className="status-words"
@@ -2573,6 +2693,23 @@ export default function App() {
           onStop={() => void stopSetup()}
           onOpenUrl={openUrl}
           onChooseFolder={() => setModal("settings")}
+        />
+      )}
+      {modal === "history" && project && (
+        <HistoryDialog
+          projectId={project.id}
+          active={active}
+          save={() => saveAll(false)}
+          onRestored={(files, from) => {
+            setModal(null);
+            notify(
+              files.length
+                ? `Restored ${files.length === 1 ? filename(files[0]) : `${files.length} files`} from ${from}.`
+                : "Nothing to restore: the files are the same.",
+            );
+            void externalChanges().then(scheduleAutoCompile);
+          }}
+          onClose={() => setModal(null)}
         />
       )}
       {modal === "new" && (
@@ -3072,6 +3209,51 @@ export default function App() {
               </div>
             </div>
 </section>
+            {desktop && (
+              <section>
+                <h3>Updates</h3>
+                <div className="setting-group">
+                  <div className="setting-row">
+                    <div>
+                      <strong>
+                        {updates.update
+                          ? `localTEX ${updates.update.version} is out`
+                          : `localTEX ${updates.current}`}
+                      </strong>
+                      <p>
+                        {updates.update
+                          ? `You have ${updates.current}. Its page shows what’s new and has the download.`
+                          : "Updates are downloaded from the project’s page on GitHub."}
+                      </p>
+                    </div>
+                    <button
+                      className="button secondary"
+                      onClick={() =>
+                        updates.update
+                          ? openUrl(updates.update.url)
+                          : void checkForUpdate()
+                      }
+                    >
+                      {updates.update ? "See what’s new" : "Check now"}
+                    </button>
+                  </div>
+                  <label className="setting-row">
+                    <div>
+                      <strong>Tell me about new versions</strong>
+                      <p>
+                        Asks GitHub once a day which version is the newest. Nothing
+                        about you or your documents is sent.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={updateNotices}
+                      onChange={(e) => setUpdateNotices(e.target.checked)}
+                    />
+                  </label>
+                </div>
+              </section>
+            )}
             <div className="privacy-note">
               <ShieldCheck size={20} />
               <div>
@@ -3079,8 +3261,9 @@ export default function App() {
                 <p>
                   No accounts, analytics, or cloud compilation. Fonts and PDF
                   rendering are bundled. localTEX goes online only to
-                  download LaTeX packages: during setup, and when a document
-                  needs one that isn’t installed (you can turn that off above).
+                  download LaTeX packages, during setup and when a document
+                  needs one, and to ask whether there is a newer version. You
+                  can turn the last two off above.
                 </p>
               </div>
             </div>
