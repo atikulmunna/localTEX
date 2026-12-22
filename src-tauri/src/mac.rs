@@ -69,7 +69,8 @@ const SIDEBAR_WIDTH: f64 = 260.0;
 /// the window should come through.
 const FROST_DENSITY: f64 = 0.93;
 const TOOLBAR: &[&str] = &[
-    "sidebar", "home", "divider", "space", "setup", "mode", "auto", "palette", "share", "compile",
+    "sidebar", "home", "divider", "space", "setup", "mode", "auto", "palette", "history", "share",
+    "compile",
 ];
 
 struct Items {
@@ -227,6 +228,7 @@ impl ToolbarController {
             "mode" => ("Layout", "Write, or review beside the PDF (⌘J)"),
             "auto" => ("Auto Compile", "Compile automatically after a pause in typing"),
             "palette" => ("Commands", "Find a command or file (⌘K)"),
+            "history" => ("History", "Earlier versions of this project"),
             "share" => ("Share", "Share the project as a ZIP file"),
             "compile" => ("Compile", "Compile (⌘↩)"),
             _ => ("", ""),
@@ -250,6 +252,9 @@ impl ToolbarController {
                 item.setBackgroundTintColor(Some(&accent()));
             }
             "palette" => item.setImage(symbol("command", "Command palette").as_deref()),
+            "history" => {
+                item.setImage(symbol("clock.arrow.circlepath", "Version history").as_deref())
+            }
             "setup" => item.setImage(symbol("shippingbox", "LaTeX setup").as_deref()),
             "compile" => {
                 item.setStyle(NSToolbarItemStyle::Prominent);
@@ -538,7 +543,7 @@ fn show(app: &AppHandle, chrome: Chrome) {
                     group.setSelectedIndex(if chrome.write { 0 } else { 1 });
                 }
             }
-            "share" => item.setHidden(!project),
+            "history" | "share" => item.setHidden(!project),
             "auto" => {
                 item.setHidden(!project);
                 // Filled while it is on; toggle groups would use the system's colour instead.

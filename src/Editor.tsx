@@ -26,17 +26,14 @@ import {
   indentWithTab,
 } from "@codemirror/commands";
 import {
-  StreamLanguage,
   bracketMatching,
   foldGutter,
   foldKeymap,
   foldService,
   indentOnInput,
   syntaxHighlighting,
-  HighlightStyle,
 } from "@codemirror/language";
-import { stex } from "@codemirror/legacy-modes/mode/stex";
-import { tags } from '@lezer/highlight';
+import { latex, latexHighlights } from "./latex";
 import {
   autocompletion,
   closeBrackets,
@@ -114,13 +111,6 @@ const browserSpellChecking = [
     { decorations: (plugin) => plugin.decorations },
   ),
 ];
-const latexHighlights=HighlightStyle.define([
-  {tag:[tags.tagName,tags.keyword,tags.function(tags.variableName)],color:'var(--syntax-command)'},
-  {tag:[tags.atom,tags.number,tags.string,tags.special(tags.variableName)],color:'var(--syntax-value)'},
-  {tag:tags.comment,color:'var(--syntax-comment)',fontStyle:'italic'},
-  {tag:[tags.bracket,tags.punctuation],color:'var(--secondary)'},
-  {tag:tags.invalid,color:'var(--danger)'},
-]);
 export function clearEditorStates() {
   states.clear();
   scrollPositions.clear();
@@ -333,7 +323,7 @@ export function Editor({
         crosshairCursor(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
-        StreamLanguage.define(stex),
+        latex,
         latexFolding,
         syntaxHighlighting(latexHighlights),
         indentOnInput(),

@@ -50,7 +50,7 @@ import { api, desktop } from "./api";
 import { Editor, clearEditorStates, forgetEditorState } from "./Editor";
 import { PdfPreview } from "./PdfPreview";
 import { Modal } from "./Modal";
-import { HistoryDialog } from "./History";
+import { HistoryView } from "./History";
 import { PackageStatus } from "./PackageStatus";
 import { useUpdates } from "./updates";
 import { SetupDialog } from "./Setup";
@@ -128,6 +128,19 @@ const engineNames: Record<Engine, string> = {
   lualatex: "LuaLaTeX",
 };
 
+/** What the Mac app's toolbar and menus can do without leaving the version history. */
+const staysInHistory = new Set([
+  "sidebar",
+  "auto",
+  "save",
+  "share",
+  "stop",
+  "updates",
+  "history",
+  "close-tab",
+  "undo",
+  "redo",
+]);
 export default function App() {
   const [project, setProject] = useState<Project | null>(null),
     projectRef = useRef<Project | null>(null);
@@ -662,6 +675,7 @@ export default function App() {
   }
   async function loadProject(directory: string) {
     if (!(await safeLeave())) return;
+    leaveHistory();
     setBusy(true);
     try {
       const p = await api.open(directory);
@@ -1404,8 +1418,11 @@ export default function App() {
     notify("Recovered edits are open. Review them, then save.");
   }
   /** Back to the welcome screen, after offering to save. */
+  /** The version history covers the editor, so whatever needs the editor closes it first. */
+  const leaveHistory = () => setModal((m) => (m === "history" ? null : m));
   async function closeProject() {
     if (!(await safeLeave())) return;
+    leaveHistory();
     updateProject(null);
     setPdf(null);
   }
@@ -1448,6 +1465,7 @@ export default function App() {
       command(view);
       view.focus();
     };
+    if (!staysInHistory.has(action)) leaveHistory();
     switch (action) {
       case "sidebar":
         return setSidebar((shown) => !shown);
@@ -1474,7 +1492,9 @@ export default function App() {
       case "updates":
         return void checkForUpdate();
       case "history":
-        return projectRef.current ? setModal(action) : undefined;
+        // The same button goes back to the editor.
+        if (projectRef.current) setModal((m) => (m === action ? null : action));
+        return;
       case "new-project":
         return setModal("new");
       case "open":
@@ -1510,6 +1530,7 @@ export default function App() {
       case "redo":
         // A text field undoes its own typing; otherwise it's the document's.
         if (typing) return void document.execCommand(action);
+        if (modalRef.current === "history") return;
         return edit(action === "undo" ? undo : redo);
       case "find":
         return edit(openSearchPanel);
@@ -1673,6 +1694,7 @@ export default function App() {
       }
       if (e.key === "Enter") {
         e.preventDefault();
+        leaveHistory();
         void actions.current.build();
       }
       if (e.key.toLowerCase() === "o") {
@@ -1686,6 +1708,7 @@ export default function App() {
       }
       if (e.key.toLowerCase() === "j") {
         e.preventDefault();
+        leaveHistory();
         setMode((m) => (m === "write" ? "review" : "write"));
       }
       if (sidebarKey) {
@@ -1694,6 +1717,7 @@ export default function App() {
       }
       if (e.key.toLowerCase() === "l" && e.shiftKey) {
         e.preventDefault();
+        leaveHistory();
         void actions.current.sync();
       }
     };
@@ -1793,10 +1817,19 @@ export default function App() {
           ? "Set up LaTeX"
           : "Finish LaTeX setup"
         : null;
+  const inHistory = modal === "history" && Boolean(project);
+  // The versions are listed in the sidebar; one that was hidden is hidden again afterwards.
+  useEffect(() => {
+    if (!inHistory || sidebar) return;
+    setSidebar(true);
+    return () => setSidebar(false);
+    // Only entering and leaving count; the sidebar can be hidden in between.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inHistory]);
   // The Mac window's title, toolbar and menus show the same state as this page.
   const chrome = JSON.stringify({
     project: project?.name ?? null,
-    file: project && active ? filename(active) : "",
+    file: inHistory ? "Version history" : project && active ? filename(active) : "",
     edited: Boolean(project) && dirty,
     // The home screen always has one, with its ways to add a project.
     sidebar: project ? sidebar : true,
@@ -2147,7 +2180,25 @@ export default function App() {
               </button>
             </div>
           )}
-          <div className="workspace-body">
+          <div className={`workspace-body ${inHistory ? "in-history" : ""}`}>
+            {inHistory && project && (
+              <HistoryView
+                projectId={project.id}
+                active={active}
+                sidebar={sidebar}
+                save={() => saveAll(false)}
+                onRestored={(files, from) => {
+                  setModal(null);
+                  notify(
+                    files.length
+                      ? `Restored ${files.length === 1 ? filename(files[0]) : `${files.length} files`} from ${from}.`
+                      : "Nothing to restore: the files are the same.",
+                  );
+                  void externalChanges().then(scheduleAutoCompile);
+                }}
+                onClose={() => setModal(null)}
+              />
+            )}
             {sidebar && (
               <aside className="sidebar">
                 <div className="sidebar-tabs">
@@ -2573,7 +2624,10 @@ export default function App() {
           <footer className="statusbar">
             <button
               className={`build-status ${buildStatus}${buildStatus === "success" && errorCount ? " with-errors" : ""}`}
-              onClick={() => setShowOutput((s) => !s)}
+              onClick={() => {
+                leaveHistory();
+                setShowOutput((shown) => inHistory || !shown);
+              }}
               title="Show build output"
             >
               {buildStatus === "running" ? (
@@ -2609,7 +2663,8 @@ export default function App() {
               <button
                 className="status-saved"
                 title="Version history"
-                onClick={() => setModal("history")}
+                aria-pressed={inHistory}
+                onClick={() => setModal(inHistory ? null : "history")}
               >
                 <HistoryIcon size={13} />
                 <span>{dirty ? "Unsaved changes" : savedAt}</span>
@@ -2637,12 +2692,16 @@ export default function App() {
                 {words.toLocaleString()} {words === 1 ? "word" : "words"}
               </span>
             )}
-            <span>
-              Ln {cursor.line}, Col {cursor.column}
-            </span>
-            <span title="Text encoding of this file">
-              {buffer?.encoding || "UTF-8"}
-            </span>
+            {!inHistory && (
+              <>
+                <span>
+                  Ln {cursor.line}, Col {cursor.column}
+                </span>
+                <span title="Text encoding of this file">
+                  {buffer?.encoding || "UTF-8"}
+                </span>
+              </>
+            )}
             <button onClick={() => setModal("settings")} title="LaTeX engine">
               {engineNames[buildOptions.engine]} <ChevronDown size={13} />
             </button>
@@ -2693,23 +2752,6 @@ export default function App() {
           onStop={() => void stopSetup()}
           onOpenUrl={openUrl}
           onChooseFolder={() => setModal("settings")}
-        />
-      )}
-      {modal === "history" && project && (
-        <HistoryDialog
-          projectId={project.id}
-          active={active}
-          save={() => saveAll(false)}
-          onRestored={(files, from) => {
-            setModal(null);
-            notify(
-              files.length
-                ? `Restored ${files.length === 1 ? filename(files[0]) : `${files.length} files`} from ${from}.`
-                : "Nothing to restore: the files are the same.",
-            );
-            void externalChanges().then(scheduleAutoCompile);
-          }}
-          onClose={() => setModal(null)}
         />
       )}
       {modal === "new" && (

@@ -129,10 +129,24 @@ function joinWords(parts: Part[]): Part[] {
   return joined;
 }
 
-/** What changed from one text to another, with `context` unchanged lines around it. */
-export function diffText(before: string, after: string, context = 3): DiffRow[] {
-  const a = before.split("\n");
-  const b = after.split("\n");
+/** A text as it is, with nothing marked. */
+export const plainText = (text: string): DiffRow[] =>
+  text.split("\n").map((line, i) => ({
+    kind: "same",
+    line: i + 1,
+    parts: [{ text: line, changed: false }],
+  }));
+/**
+ * What changed from one text to another, with `context` unchanged lines around it. A file
+ * that isn't there is null, which is not the same as an empty one.
+ */
+export function diffText(
+  before: string | null,
+  after: string | null,
+  context = 3,
+): DiffRow[] {
+  const a = before?.split("\n") ?? [];
+  const b = after?.split("\n") ?? [];
   // Texts with almost nothing in common are shown as one replaced by the other.
   const steps: Step[] = compare(a, b, 2000) ?? [
     ...a.map((_, from): Step => ({ kind: "removed", from, to: 0 })),

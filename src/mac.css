@@ -808,3 +808,44 @@
   gap: 10px;
   margin: 8px 0;
 }
+
+/* Version history: the list on the sidebar's glass, selected like a file */
+[data-platform="macos"] .history-back {
+  height: 28px;
+  margin: 4px 12px 6px;
+  padding: 0 9px;
+  border-radius: 7px;
+}
+[data-platform="macos"] .history-back svg {
+  color: var(--folder);
+}
+[data-platform="macos"] .history-version {
+  padding: 6px 10px 7px;
+  border-radius: 7px;
+}
+/* A Mac list shows where the keyboard is with the selection itself. */
+[data-platform="macos"] .history-version:focus-visible {
+  outline: none;
+}
+[data-platform="macos"] .history-version[aria-current="true"] {
+  background: var(--accent-fill);
+  color: #fff;
+}
+[data-platform="macos"] .history-version[aria-current="true"] :is(em, small) {
+  color: #ffffffd9;
+}
+[data-platform="macos"][data-inactive] .history-version[aria-current="true"] {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text);
+}
+[data-platform="macos"][data-inactive]
+  .history-version[aria-current="true"]
+  :is(em, small) {
+  color: var(--secondary);
+}
+[data-platform="macos"] .history .editor-tab {
+  padding-right: 11px;
+}
+[data-platform="macos"] .history .editor-tabs {
+  padding: 0 16px;
+}

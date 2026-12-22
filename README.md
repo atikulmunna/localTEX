@@ -3,10 +3,10 @@
 <p>
   <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="36" alt="Download for Windows"></picture></a>
   &nbsp;
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.0/localTEX_0.3.0_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.1/localTEX_0.3.1_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
 </p>
 
-Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.3.0). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
+Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.3.1). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
 
 A LaTeX editor for Windows and Mac that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
 
@@ -23,7 +23,7 @@ A LaTeX editor for Windows and Mac that runs entirely on your own computer. Writ
 localTEX runs on Macs with Apple silicon and macOS 26 or later. The window, toolbar, sidebar and menus are the system's own, so they follow your appearance and Liquid Glass settings.
 
 1. Install a LaTeX system: [MacTeX](https://tug.org/mactex/), which has every package, or [TinyTeX](https://yihui.org/tinytex/), which is small. Perl is already part of macOS.
-2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.3.0/localTEX_0.3.0_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.3.1/localTEX_0.3.1_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
 3. The first launch checks LaTeX and installs the common packages it lacks. With a new TinyTeX that takes a few seconds on a normal connection. Two large packages follow in the background while you write, about 135 MB together: the tool behind `biblatex` bibliographies, and extra fonts. A document that needs the bibliography tool waits for it, and the status bar shows how much has arrived. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
 
 If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX folder** (for MacTeX, `/Library/TeX/texbin`).
@@ -34,7 +34,7 @@ The rest of this guide is written for Windows. On a Mac:
 - The home screen lists every project you have opened, the latest first. Click **Last opened**, **Last modified** or **Title** to sort, or search by name. Removing a project from the list doesn't touch its files. The house button in the toolbar brings you back here.
 - **Import ZIP** on the home screen turns a ZIP file into a project, so there is no need to unpack an Overleaf download (**Menu → Download → Source**) first. You can also drop a ZIP file or a project folder on the home screen.
 - **Share** in the toolbar, or **File → Share…**, saves your work, packs the project into a ZIP file and opens the share menu (AirDrop, Mail, Messages and so on). The ZIP holds the files you see in the sidebar, without build output or hidden folders.
-- **Version history** opens from **File → Version History…** or the clock in the status bar. localTEX keeps a version of the project's text files when you open it and as you save, at most one every five minutes. Pick a version to see what changed, word by word, or everything that has changed since then. Give the important ones a name, and restore one file or all of them; the files as they were are kept as a version too, so a restore can be undone. Versions stay in the project's hidden `.localtex` folder. They thin out after a day, except the ones you named, and images aren't included.
+- **Version history** opens from the **History** button in the toolbar, next to Share. localTEX keeps a version of the project's text files when you open it and as you save, at most one every five minutes. Pick a version to see what changed, word by word, or everything that has changed since then. Give the important ones a name, and restore one file or all of them; the files as they were are kept as a version too, so a restore can be undone. Versions stay in the project's hidden `.localtex` folder. They thin out after a day, except the ones you named, and images aren't included.
 - **Compiling is faster with pdfLaTeX.** Loading a document's packages often takes longer than typesetting it, so localTEX saves them after the first build and starts the next previews from there until you change the preamble. Exported PDFs are always built in full.
 - **New versions** are announced in the status bar and on the home screen. **localTEX → Check for Updates…** asks right away.
 - Deleted files go to the Trash, spell check uses your Mac's dictionaries, and **Settings → Appearance** can follow the system.
