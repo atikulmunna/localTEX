@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { allowedLinks } from "../links";
 
 /** Selects the previous word, as this computer's editors do it. */
 export const selectWordLeft =
@@ -33,6 +34,9 @@ export async function installDesktopDouble(
       headers: { "access-control-allow-origin": "*" },
     }),
   );
+  await page.addInitScript((allowed) => {
+    (window as any).allowedLinks = allowed;
+  }, allowedLinks());
   await page.addInitScript((options) => {
     const w = window as any;
     w.isTauri = true;
@@ -243,6 +247,14 @@ export async function installDesktopDouble(
         }
         if (command === "plugin:app|version") return "0.2.1";
         if (command === "plugin:opener|open_url") {
+          // As the app does: only the links its capabilities name, "*" being anything.
+          const fits = (allowed: string) => {
+            const [start, end] = allowed.split("*");
+            return end === undefined
+              ? args.url === start
+              : args.url.startsWith(start) && args.url.endsWith(end);
+          };
+          if (!w.allowedLinks.some(fits)) throw `Not allowed to open url ${args.url}`;
           w.testIPC.fileOps.push({ command, url: args.url });
           return;
         }

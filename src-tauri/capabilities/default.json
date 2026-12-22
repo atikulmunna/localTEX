@@ -9,6 +9,16 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-message",
-    "opener:allow-open-url"
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://github.com/atikulmunna/localTEX/releases/tag/*" },
+        { "url": "https://miktex.org/download" },
+        { "url": "https://strawberryperl.com/" },
+        { "url": "https://tug.org/mactex/" },
+        { "url": "https://tug.org/texlive/" },
+        { "url": "https://yihui.org/tinytex/" }
+      ]
+    }
   ]
 }

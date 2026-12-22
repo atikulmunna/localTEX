@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { allowedLinks } from "./links.ts";
 import { newer, newerVersion } from "../src/updates.ts";
 import { diffText, type DiffRow } from "../src/diff.ts";
 import { test } from "node:test";
@@ -562,4 +563,19 @@ test("the versions the app looks up are the ones the README offers", () => {
   const links = (pattern: RegExp) => [...new Set([...read("README.md").matchAll(pattern)].map((m) => m[1]))];
   assert.deepEqual(links(/localTEX_([\d.]+)_aarch64\.dmg/g), [offered.mac]);
   assert.deepEqual(links(/localTEX_([\d.]+)_x64-setup\.exe/g), [offered.windows]);
+});
+test("the app may open every web page it links to, and no others", () => {
+  const source = readdirSync("src")
+    .filter((name) => /\.tsx?$/.test(name))
+    .map((name) => readFileSync(`src/${name}`, "utf8"))
+    .join("\n");
+  const linked = [...source.matchAll(/"(https?:\/\/[^"]+)"/g)]
+    .map((match) => match[1])
+    // Read by the app itself, and the start of the releases' addresses.
+    .filter((url) => !/githubusercontent|localTEX$/.test(url));
+  const release = newerVersion({ mac: "9.9.9" }, "0.1.0", "mac")!.url;
+  assert.deepEqual(
+    [...new Set(linked), release.replace("v9.9.9", "*")].sort(),
+    allowedLinks().sort(),
+  );
 });
