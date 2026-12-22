@@ -1,9 +1,9 @@
 # localTEX
 
 <p>
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><img src="docs/download-windows.svg" width="236" height="60" alt="Download for Windows"></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="36" alt="Download for Windows"></picture></a>
   &nbsp;
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.2.1/localTEX_0.2.1_aarch64.dmg"><img src="docs/download-mac.svg" width="236" height="60" alt="Download for Mac"></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.2.1/localTEX_0.2.1_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
 </p>
 
 Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.2.1). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).

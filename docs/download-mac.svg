@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="236" height="60" viewBox="0 0 236 60" role="img" aria-label="Download for Mac">
-  <defs>
-    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f6eed"/><stop offset="1" stop-color="#5f42c2"/></linearGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".5" stop-color="#fff" stop-opacity=".08"/></linearGradient>
-  </defs>
-  <rect width="236" height="60" rx="16" fill="url(#fill)"/>
-  <rect x=".75" y=".75" width="234.5" height="58.5" rx="15.25" fill="none" stroke="url(#edge)" stroke-width="1.5"/>
-  <path transform="translate(22 14) scale(1.25)" fill="#fff" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/>
-  <g fill="#fff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-    <text x="68" y="25" font-size="13" fill-opacity=".9">Download for</text>
-    <text x="68" y="46" font-size="20" font-weight="600">Mac</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="172" height="36" viewBox="0 0 172 36" role="img" aria-label="Download for Mac">
+  <rect x=".5" y=".5" width="171" height="35" rx="8" fill="none" stroke="#d1d9e0"/>
+  <defs><clipPath id="apple"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></clipPath></defs>
+  <g transform="translate(13 8) scale(.76)" clip-path="url(#apple)">
+    <path fill="#61bb46" d="M0 0h24v9H0z"/>
+    <path fill="#fdb827" d="M0 9h24v3H0z"/>
+    <path fill="#f5821f" d="M0 12h24v3H0z"/>
+    <path fill="#e03a3e" d="M0 15h24v3H0z"/>
+    <path fill="#963d97" d="M0 18h24v3H0z"/>
+    <path fill="#009ddc" d="M0 21h24v3H0z"/>
   </g>
+  <text x="40" y="22.8" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="500">Download for Mac</text>
 </svg>
