@@ -7,6 +7,7 @@ import { EditorView } from "@codemirror/view";
 import { redo, toggleComment, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import {
+  ArrowLeft,
   ArrowRight,
   BookOpen,
   Check,
@@ -26,7 +27,6 @@ import {
   ArrowUpCircle,
   History as HistoryIcon,
   Loader2,
-  LocateFixed,
   Maximize2,
   Moon,
   Package,
@@ -47,11 +47,12 @@ import {
   X,
 } from "lucide-react";
 import { api, desktop } from "./api";
-import { Editor, clearEditorStates, forgetEditorState } from "./Editor";
-import { PdfPreview } from "./PdfPreview";
+import { Editor, clearEditorStates, forgetEditorState, lightLine } from "./Editor";
+import { PdfPreview, type PdfHandle } from "./PdfPreview";
 import { Modal } from "./Modal";
 import { HistoryView } from "./History";
 import { PackageStatus } from "./PackageStatus";
+import { syncBoxes, wordsAt } from "./jump";
 import { projectToReopen, reopenAfterUpdate, useUpdates, type Update } from "./updates";
 import { UpdateDialog } from "./UpdateDialog";
 import { SetupDialog } from "./Setup";
@@ -95,6 +96,7 @@ import type {
   Settings,
   SetupEvent,
   SyncPoint,
+  SyncTarget,
   ToolStatus,
 } from "./types";
 
@@ -277,7 +279,8 @@ export default function App() {
   const [outputTab, setOutputTab] = useState<"issues" | "log">("issues");
   const [pdf, setPdf] = useState<Uint8Array | null>(null);
   const [pdfStale, setPdfStale] = useState(false);
-  const [sync, setSync] = useState<SyncPoint | null>(null);
+  const [sync, setSync] = useState<SyncTarget | null>(null);
+  const preview = useRef<PdfHandle>(null);
   const [recovery, setRecovery] = useState<Draft[]>([]);
   const [commandQuery, setCommandQuery] = useState("");
   const [savedAt, setSavedAt] = useState("All changes saved");
@@ -624,7 +627,8 @@ export default function App() {
     }
     return false;
   }
-  async function openFile(path: string, line?: number) {
+  /** `light` lights up the line for a moment. */
+  async function openFile(path: string, line?: number, light = false) {
     const p = projectRef.current;
     if (!p) return;
     try {
@@ -644,7 +648,7 @@ export default function App() {
       setFolder(path.split("/").slice(0, -1).join("/"));
       if (line)
         requestAnimationFrame(() =>
-          requestAnimationFrame(() => jumpToLine(line)),
+          requestAnimationFrame(() => jumpToLine(line, light)),
         );
     } catch (e) {
       notify(e);
@@ -679,7 +683,7 @@ export default function App() {
     });
     void build();
   }
-  function jumpToLine(line: number) {
+  function jumpToLine(line: number, light = false) {
     const view = editor.current;
     if (!view) return;
     const target = view.state.doc.line(
@@ -690,6 +694,7 @@ export default function App() {
       effects: EditorView.scrollIntoView(target.from, { y: "center" }),
     });
     view.focus();
+    if (light) lightLine(view, target.from);
   }
   async function loadProject(directory: string) {
     if (!(await safeLeave())) return;
@@ -1164,31 +1169,29 @@ export default function App() {
     }
   }
   async function syncForward() {
-    if (!project || !pdf || !buildRoot.current) return;
+    const state = editor.current?.state;
+    if (!project || !pdf || !buildRoot.current || !state) return;
     if (pdfStale) {
       notify("Compile your latest changes before synchronizing with the PDF.");
       return;
     }
     try {
-      const fields = syncFields(
+      const offset = state.selection.main.head;
+      const boxes = syncBoxes(
         await api.sync({
           projectId: project.id,
           directory: settings.toolDirectory,
           document: buildRoot.current,
           source: active,
-          line: cursor.line,
+          line: state.doc.lineAt(offset).number,
         }),
       );
-      if (!fields.Page)
+      if (!boxes.length)
         throw new Error(
           "No PDF position found for this line. Try a line of document text.",
         );
       setMode("review");
-      setSync({
-        page: Number(fields.Page),
-        x: Number(fields.x ?? fields.h ?? 0),
-        y: Number(fields.y ?? fields.v ?? 0),
-      });
+      setSync({ boxes, ...wordsAt(state.doc.toString(), offset) });
     } catch (e) {
       notify(e);
     }
@@ -1211,7 +1214,7 @@ export default function App() {
       const path = relativeSource(project.directory, fields.Input ?? "");
       if (!path)
         throw new Error("This PDF position points outside the project.");
-      await openFile(path, Number(fields.Line) || 1);
+      await openFile(path, Number(fields.Line) || 1, true);
     } catch (e) {
       notify(e);
     }
@@ -2401,16 +2404,6 @@ export default function App() {
                         <Plus size={17} />
                       </button>
                     </div>
-                    <button
-                      className="pane-action"
-                      aria-label="Jump to PDF"
-                      title={`Jump to PDF · ${keys("Ctrl Shift L")}`}
-                      disabled={!pdf || !buffer}
-                      onClick={() => void syncForward()}
-                    >
-                      <LocateFixed size={16} />
-                      <span>Jump to PDF</span>
-                    </button>
                   </div>
                   {buffer && active.endsWith(".tex") && (
                     <EditorToolbar
@@ -2507,10 +2500,33 @@ export default function App() {
                     e.currentTarget.releasePointerCapture(e.pointerId);
                   }}
                 />
+                <div className="jump-arrows">
+                  {/* The editor keeps the keyboard while these are clicked. */}
+                  <div onMouseDown={(e) => e.preventDefault()}>
+                    <button
+                      aria-label="Jump to PDF"
+                      title={`Show this place in the PDF · ${keys("Ctrl Shift L")}`}
+                      disabled={!pdf || !buffer}
+                      onClick={() => void syncForward()}
+                    >
+                      <ArrowRight size={16} />
+                    </button>
+                    <button
+                      aria-label="Jump to source"
+                      title="Show this place in the source. You can also double-click the PDF."
+                      disabled={!pdf}
+                      onClick={() => preview.current?.jumpToSource()}
+                    >
+                      <ArrowLeft size={16} />
+                    </button>
+                  </div>
+                </div>
                 <PdfPreview
+                  ref={preview}
                   data={pdf}
                   stale={pdfStale}
                   sync={sync}
+                  onSynced={() => setSync(null)}
                   onInverse={(point) => void syncInverse(point)}
                   onExport={() => void exportPdf()}
                   notice={

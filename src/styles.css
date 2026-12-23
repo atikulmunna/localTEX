@@ -1185,24 +1185,6 @@ kbd {
   width: 32px;
   height: 32px;
 }
-.pane-action {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  align-self: center;
-  height: 32px;
-  margin: 0 8px;
-  padding: 0 11px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--secondary);
-  white-space: nowrap;
-}
-.pane-action:hover:not(:disabled) {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
 .editor-toolbar {
   height: 42px;
   flex: 0 0 42px;
@@ -1300,8 +1282,39 @@ kbd {
 .write .editor-pane {
   width: 100%;
 }
-.write .pane-resizer,
-.write .pdf-pane {
+/* The two arrows on the line between the source and the PDF, below the toolbars */
+.jump-arrows {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 0;
+  width: 0;
+}
+.jump-arrows > div {
+  position: absolute;
+  top: 98px;
+  left: -3px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px #00000026;
+}
+.jump-arrows button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 28px;
+  border-radius: 99px;
+  color: var(--text);
+}
+.jump-arrows button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.write :is(.pane-resizer, .jump-arrows, .pdf-pane) {
   display: none;
 }
 .write .cm-content {
@@ -1402,15 +1415,27 @@ kbd {
   padding: 20px;
   font-size: var(--fs-ui);
 }
-.sync-marker {
+/* A place lights up for a moment after a jump or a click; PdfPreview and Editor remove it. */
+.pdf-light {
   position: absolute;
-  width: 40px;
-  height: 14px;
-  border-left: 3px solid #8f6dc4;
-  background: #ad87d440;
-  pointer-events: none;
+  inset: 0;
   z-index: 3;
-  animation: marker 1.4s ease-out;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  animation: light-out 1.8s ease-out forwards;
+}
+.pdf-light span {
+  position: absolute;
+  border-radius: 3px;
+  background: #ad87d44d;
+}
+.pdf-light .pdf-light-word {
+  background: #9a6fd0a6;
+}
+.cm-editor .cm-line.cm-lit {
+  background: #ad87d44d;
+  animation: line-out 1.8s ease-out forwards;
 }
 .preview-placeholder {
   position: relative;
@@ -2618,12 +2643,20 @@ kbd {
     transform: rotate(360deg);
   }
 }
-@keyframes marker {
-  0% {
-    background: #ad87d4a0;
+@keyframes light-out {
+  45% {
+    opacity: 1;
   }
   100% {
-    background: #ad87d440;
+    opacity: 0;
+  }
+}
+@keyframes line-out {
+  45% {
+    background: #ad87d44d;
+  }
+  100% {
+    background: transparent;
   }
 }
 
@@ -2642,8 +2675,7 @@ kbd {
   }
 }
 @media (max-width: 1240px) {
-  .compile-button kbd,
-  .pane-action span {
+  .compile-button kbd {
     display: none;
   }
   /* Give the actions their natural width; the project name shrinks instead. */
@@ -2656,11 +2688,6 @@ kbd {
   .topbar.has-project .topbar-end {
     flex: none;
     margin-left: 0;
-  }
-  .pane-action {
-    width: 32px;
-    padding: 0;
-    justify-content: center;
   }
   .sidebar {
     width: 236px;

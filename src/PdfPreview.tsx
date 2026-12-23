@@ -1,9 +1,11 @@
 import {
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import { keys } from "./platform";
 import {
@@ -23,17 +25,40 @@ import {
   Scan,
   Download,
 } from "lucide-react";
-import type { SyncPoint } from "./types";
+import {
+  findInPdf,
+  lineAt,
+  lineNear,
+  pdfWords,
+  type PdfWord,
+  type Rect,
+} from "./jump";
+import type { SyncPoint, SyncTarget } from "./types";
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 interface Props {
   data: Uint8Array | null;
   stale: boolean;
-  sync: SyncPoint | null;
-  onInverse: (point: SyncPoint) => void;
+  /** A place to show and light up, once. */
+  sync?: SyncTarget | null;
+  onSynced?: () => void;
+  /** Left out for a PDF that has no source to jump to. */
+  onInverse?: (point: SyncPoint) => void;
+  ref?: Ref<PdfHandle>;
   onExport?: () => void;
   /** Shown between the toolbar and the pages, such as a note about how the PDF was built. */
   notice?: ReactNode;
+}
+export interface PdfHandle {
+  /** Asks for the source of the place last clicked, or else of what is being read. */
+  jumpToSource: () => void;
+}
+/** Part of a page that lights up for a moment. */
+interface Light {
+  id: number;
+  page: number;
+  line: Rect;
+  word: Rect[];
 }
 interface Size {
   width: number;
@@ -45,11 +70,38 @@ interface Anchor {
   fraction: number;
 }
 
+const texts = new WeakMap<PDFDocumentProxy, Map<number, Promise<PdfWord[]>>>();
+const pen = document.createElement("canvas").getContext("2d")!;
+/** The words of a page and where they are, read once for each document. */
+function wordsOf(pdf: PDFDocumentProxy, number: number): Promise<PdfWord[]> {
+  const known = texts.get(pdf) ?? new Map<number, Promise<PdfWord[]>>();
+  texts.set(pdf, known);
+  const read = async () => {
+    const page = await pdf.getPage(number);
+    const { items, styles } = await page.getTextContent();
+    return pdfWords(
+      items.filter((item) => "str" in item),
+      number,
+      page.getViewport({ scale: 1 }).transform,
+      (text, font) => {
+        pen.font = `100px ${styles[font]?.fontFamily ?? "serif"}`;
+        return pen.measureText(text).width;
+      },
+    );
+  };
+  // A page that can't be read has no words; the jump then goes by SyncTeX alone.
+  const words = known.get(number) ?? read().catch(() => []);
+  known.set(number, words);
+  return words;
+}
+
 export function PdfPreview({
   data,
   stale,
   sync,
+  onSynced,
   onInverse,
+  ref,
   onExport,
   notice,
 }: Props) {
@@ -68,6 +120,82 @@ export function PdfPreview({
   const frame = useRef(0);
   const widest = Math.max(1, ...sizes.map((s) => s.width));
   const factor = fit ? Math.max(0.25, width / widest) : scale;
+  const zoomed = useRef(factor);
+  zoomed.current = factor;
+  const [light, setLight] = useState<Light | null>(null);
+  const lights = useRef(0);
+  // Where a jump to the source starts: the place last clicked or jumped to.
+  const spot = useRef<SyncPoint | null>(null);
+
+  function lightUp(page: number, line: Rect, word: Rect[] = []) {
+    setLight({ id: ++lights.current, page, line, word });
+  }
+  useEffect(() => {
+    if (!light) return;
+    // As long as the animation in styles.css.
+    const timer = setTimeout(() => setLight(null), 1800);
+    return () => clearTimeout(timer);
+  }, [light]);
+  // Places in the previous document say nothing about this one.
+  useEffect(() => {
+    spot.current = null;
+    setLight(null);
+  }, [pdf]);
+  /** Scrolls to a part of a page, unless it is in view already. */
+  function reveal(number: number, part: Rect) {
+    const node = pages.current[number - 1];
+    const view = scroller.current;
+    if (!node || !view) return;
+    const top = node.offsetTop + part.y * zoomed.current;
+    const height = part.height * zoomed.current;
+    const margin = Math.min(90, view.clientHeight / 4);
+    if (
+      top < view.scrollTop + margin ||
+      top + height > view.scrollTop + view.clientHeight - margin
+    )
+      view.scrollTop = top - Math.max(margin, (view.clientHeight - height) / 2);
+    const left = node.offsetLeft + part.x * zoomed.current;
+    if (left < view.scrollLeft || left > view.scrollLeft + view.clientWidth - 40)
+      view.scrollLeft = left - view.clientWidth / 3;
+    setPage(number);
+  }
+  async function press(point: SyncPoint) {
+    spot.current = point;
+    if (!pdf) return;
+    const words = await wordsOf(pdf, point.page);
+    if (loaded.current !== pdf) return;
+    const around = { x: point.x - 30, y: point.y - 9, width: 60, height: 18 };
+    lightUp(point.page, lineAt(words, point.page, point.x, point.y) ?? around);
+  }
+  async function jumpToSource() {
+    const view = scroller.current;
+    if (!pdf || !view) return;
+    const last = spot.current;
+    const lastNode = last && pages.current[last.page - 1];
+    if (last && lastNode) {
+      const top = lastNode.offsetTop + last.y * zoomed.current - view.scrollTop;
+      if (top > 0 && top < view.clientHeight) {
+        void press(last);
+        return onInverse?.(last);
+      }
+    }
+    // What is being read: a little below the top of the view.
+    const reading = view.scrollTop + Math.min(160, view.clientHeight / 3);
+    const index = pages.current.findIndex(
+      (node) => node && node.offsetTop + node.offsetHeight > reading,
+    );
+    const node = pages.current[index];
+    if (!node) return;
+    const y = Math.max(0, (reading - node.offsetTop) / zoomed.current);
+    const line = lineNear(await wordsOf(pdf, index + 1), y, sizes[index].height);
+    if (loaded.current !== pdf) return;
+    const point = line
+      ? { x: line.x + Math.min(20, line.width / 2), y: line.y + line.height / 2 }
+      : { x: sizes[index].width / 2, y };
+    if (line) lightUp(index + 1, line);
+    onInverse?.({ page: index + 1, ...point });
+  }
+  useImperativeHandle(ref, () => ({ jumpToSource: () => void jumpToSource() }));
 
   function currentAnchor(): Anchor | null {
     const top = scroller.current?.scrollTop ?? 0;
@@ -190,12 +318,32 @@ export function PdfPreview({
   }, [sizes, factor]);
   useEffect(() => {
     if (!sync || !pdf) return;
-    const node = pages.current[sync.page - 1];
-    const view = scroller.current;
-    if (!node || !view) return;
-    view.scrollTop = node.offsetTop + sync.y * factor - view.clientHeight / 2;
-    setPage(sync.page);
-    // Scrolls for a new sync point only; zooming afterwards keeps its own anchor.
+    let current = true;
+    const numbers = [...new Set(sync.boxes.map((box) => box.page))]
+      .filter((number) => number <= pdf.numPages)
+      .sort((a, b) => a - b);
+    void Promise.all(numbers.map((number) => wordsOf(pdf, number))).then((words) => {
+      if (!current) return;
+      const [box] = sync.boxes;
+      const { page, line, word } = findInPdf(words.flat(), sync) ?? {
+        page: box.page,
+        line: box,
+        word: [],
+      };
+      const part = word[0] ?? line;
+      reveal(page, part);
+      lightUp(page, line, word);
+      spot.current = {
+        page,
+        x: part.x + part.width / 2,
+        y: part.y + part.height / 2,
+      };
+      // Shown once: compiling again later must not scroll back here.
+      onSynced?.();
+    });
+    return () => {
+      current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sync, pdf]);
 
@@ -307,7 +455,8 @@ export function PdfPreview({
               height={size.height * factor}
               factor={factor}
               active={nearby.has(i + 1)}
-              sync={sync?.page === i + 1 ? sync : null}
+              light={light?.page === i + 1 ? light : null}
+              onPress={onInverse && ((point) => void press(point))}
               onInverse={onInverse}
             />
           ))
@@ -347,7 +496,8 @@ function PdfPage({
   height,
   factor,
   active,
-  sync,
+  light,
+  onPress,
   onInverse,
 }: {
   pageRef: (node: HTMLDivElement | null) => void;
@@ -357,12 +507,12 @@ function PdfPage({
   height: number;
   factor: number;
   active: boolean;
-  sync: SyncPoint | null;
-  onInverse: (point: SyncPoint) => void;
+  light: Light | null;
+  onPress?: (point: SyncPoint) => void;
+  onInverse?: (point: SyncPoint) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
-    text = useRef<HTMLDivElement>(null),
-    holder = useRef<HTMLDivElement | null>(null);
+    text = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!active) return;
@@ -406,30 +556,32 @@ function PdfPage({
       layer?.cancel();
     };
   }, [pdf, number, factor, active]);
-  useEffect(() => {
-    if (sync)
-      holder.current
-        ?.querySelector(".sync-marker")
-        ?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [sync]);
+  const pointAt = (e: React.MouseEvent<HTMLElement>): SyncPoint => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      page: number,
+      x: (e.clientX - rect.left) / factor,
+      y: (e.clientY - rect.top) / factor,
+    };
+  };
+  const place = (part: Rect) => ({
+    left: part.x * factor - 3,
+    top: part.y * factor - 1,
+    width: part.width * factor + 6,
+    height: part.height * factor + 2,
+  });
   return (
     <div
       className="pdf-page"
       data-page={number}
-      ref={(node) => {
-        holder.current = node;
-        pageRef(node);
-      }}
+      ref={pageRef}
       style={{ width, height }}
-      onDoubleClick={(e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        onInverse({
-          page: number,
-          x: (e.clientX - rect.left) / factor,
-          y: (e.clientY - rect.top) / factor,
-        });
+      onClick={(e) => {
+        // The end of a drag that selected text is not a click on a place.
+        if (e.detail === 1 && window.getSelection()?.isCollapsed !== false) onPress?.(pointAt(e));
       }}
-      title="Double-click to jump to the source"
+      onDoubleClick={(e) => onInverse?.(pointAt(e))}
+      title={onInverse && "Double-click to jump to the source"}
     >
       {active && (
         <>
@@ -437,14 +589,13 @@ function PdfPage({
           <div ref={text} className="textLayer" />
         </>
       )}
-      {sync && (
-        <div
-          className="sync-marker"
-          style={{
-            top: sync.y * factor,
-            left: Math.max(0, sync.x * factor - 6),
-          }}
-        />
+      {light && (
+        <div key={light.id} className="pdf-light" aria-hidden="true">
+          <span style={place(light.line)} />
+          {light.word.map((part, i) => (
+            <span key={i} className="pdf-light-word" style={place(part)} />
+          ))}
+        </div>
       )}
       {error && <p className="pdf-error">{error}</p>}
     </div>

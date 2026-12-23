@@ -62,7 +62,7 @@ export function FilePreview({
     );
   if (extension === "pdf")
     return (
-      <PdfPreview data={bytes} stale={false} sync={null} onInverse={() => {}} />
+      <PdfPreview data={bytes} stale={false} />
     );
   return (
     <div className="image-preview" aria-label={`Preview of ${path}`}>

@@ -24,6 +24,7 @@ import {
 } from "../src/core.ts";
 import type { DocumentFile, Project } from "../src/types.ts";
 import { timeAgo } from "../src/time.ts";
+import { findInPdf, lineAt, lineNear, pdfWords, syncBoxes, wordsAt, type TextRun } from "../src/jump.ts";
 import { SerialQueue } from '../src/serial.ts';
 import {
   applySetupEvent,
@@ -578,4 +579,60 @@ test("the app may open every web page it links to, and no others", () => {
     [...new Set(linked), release.replace("v9.9.9", "*")].sort(),
     allowedLinks().sort(),
   );
+});
+
+// Lines as pdfLaTeX prints them, with the numbers of the lineno package after each one.
+const printed = (lines: [number, number, string][]) =>
+  pdfWords(
+    lines.flatMap(([y, n, str]): TextRun[] => [
+      { str, transform: [11, 0, 0, 11, 126, 842 - y], width: str.length * 5, fontName: "f" },
+      { str: String(n), transform: [6, 0, 0, 6, 110, 842 - y], width: 6, fontName: "f" },
+    ]),
+    1,
+    [1, 0, 0, -1, 0, 842],
+  );
+const paper = printed([
+  [350, 12, "Victims are drawn from the same map. The prior is"],
+  [363.5, 13, "correct, and prior mismatch is outside our claim. The renor-"],
+  [377, 14, "malised map is correct, and the prior is used by every drone."],
+]);
+const box = (y: number) => ({ page: 1, x: 126, y: y - 9, width: 359, height: 11 });
+const source =
+  "Victims are drawn from the same map.\nThe prior is correct, and prior mismatch is \\emph{outside} our claim~\\cite{key}.\n" +
+  "The renormalised map is $x_1$ correct, and\nthe prior is used by every drone.";
+const jump = (cursor: string, boxes = [box(350), box(363.5)]) =>
+  findInPdf(paper, { boxes, ...wordsAt(source, source.indexOf(cursor)) });
+test("SyncTeX boxes run from their top, once each", () => {
+  const record = (v: number) => `Output:/p/main.pdf\nPage:2\nx:152.5\ny:${v - 2}\nh:125.8\nv:${v}\nW:358.7\nH:9.7\nbefore:\noffset:0\n`;
+  const boxes = syncBoxes(`SyncTeX result begin\n${record(365.7)}${record(352.1)}${record(365.7)}SyncTeX result end\n`);
+  assert.deepEqual(boxes.map((b) => [b.page, b.x, Math.round(b.y), b.width]), [[2, 125.8, 356, 358.7], [2, 125.8, 342, 358.7]]);
+  assert.deepEqual(syncBoxes("SyncTeX result begin\nSyncTeX result end\n"), []);
+});
+test("a jump lands on the cursor's own word, not the same word elsewhere", () => {
+  // The source line became two printed lines, and "prior" and "correct" come more than once.
+  const correct = jump("correct, and prior")!;
+  assert.deepEqual([Math.round(correct.line.y), correct.word.length], [355, 1]);
+  assert.equal(correct.word[0].x, 126);
+  assert.equal(Math.round(jump("prior is correct")!.line.y), 341);
+  assert.equal(Math.round(jump("prior mismatch")!.line.y), 355);
+  const later = [box(363.5), box(377)];
+  assert.equal(Math.round(jump("correct, and\nthe", later)!.line.y), 368);
+  // The line lights up without the number beside it.
+  assert.equal(correct.line.x, 126);
+});
+test("a jump finds hyphenated words, and the line when the cursor's word isn't printed", () => {
+  const hyphenated = jump("normalised", [box(363.5), box(377)])!;
+  assert.deepEqual(hyphenated.word.map((part) => Math.round(part.y)), [355, 368]);
+  const citation = jump("key}")!;
+  assert.deepEqual([Math.round(citation.line.y), citation.word.length], [355, 0]);
+  // Nothing in an equation's box is written that way in the source: SyncTeX's box is used.
+  assert.equal(findInPdf(paper, { boxes: [box(500)], words: ["map"], at: 0, exact: false }), null);
+});
+test("a click lights up the line under it, and reading starts below the header", () => {
+  assert.equal(Math.round(lineAt(paper, 1, 300, 362)!.y), 355);
+  assert.equal(lineAt(paper, 1, 300, 600), null);
+  assert.equal(lineAt(paper, 2, 300, 362), null);
+  const page = [...printed([[40, 1, "A running header"]]), ...paper];
+  assert.equal(Math.round(lineNear(page, 45, 842)!.y), 341);
+  assert.equal(lineNear([], 45, 842), null);
 });

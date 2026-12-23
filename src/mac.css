@@ -175,6 +175,7 @@
     .busy-indicator,
     .toolbar-menu,
     .pdf-controls,
+    .jump-arrows > div,
     .cm-tooltip,
     .setup-pill
   ) {
@@ -352,11 +353,8 @@
   height: 18px;
   border-radius: 50%;
 }
-[data-platform="macos"] :is(.pane-action, .tab-plus) {
+[data-platform="macos"] .tab-plus {
   height: 26px;
-}
-[data-platform="macos"] .pane-action {
-  border-radius: 99px;
 }
 [data-platform="macos"] .editor-toolbar {
   height: 36px;
@@ -405,6 +403,11 @@
   content: "";
   position: absolute;
   inset: 0 -5px;
+}
+
+[data-platform="macos"] .jump-arrows > div {
+  top: 84px;
+  left: -0.5px;
 }
 
 /* PDF: one floating capsule of controls over the pages */

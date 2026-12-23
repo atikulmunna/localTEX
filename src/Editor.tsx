@@ -4,6 +4,8 @@ import {
   Compartment,
   Prec,
   RangeSetBuilder,
+  StateEffect,
+  StateField,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -55,6 +57,36 @@ const scrollPositions = new Map<string, number>();
 const completion = new Compartment();
 const updates = new Compartment();
 const spellingCompartment = new Compartment();
+
+// One line that lights up for a moment, to show where a jump from the PDF landed.
+const light = StateEffect.define<number | null>();
+const litLine = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(lit, transaction) {
+    lit = lit.map(transaction.changes);
+    for (const effect of transaction.effects)
+      if (effect.is(light))
+        lit =
+          effect.value === null
+            ? Decoration.none
+            : Decoration.set(Decoration.line({ class: "cm-lit" }).range(effect.value));
+    return lit;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+let lit: ReturnType<typeof setTimeout> | undefined;
+/** Lights up the line that starts at `from`. */
+export function lightLine(view: EditorView, from: number) {
+  clearTimeout(lit);
+  view.dispatch({ effects: light.of(null) });
+  // Measured in between, so that the same line starts to glow again.
+  void view.dom.offsetWidth;
+  view.dispatch({ effects: light.of(from) });
+  // As long as the animation in styles.css. A document that was closed meanwhile is let be.
+  lit = setTimeout(() => {
+    if (view.dom.isConnected) view.dispatch({ effects: light.of(null) });
+  }, 1800);
+}
 
 const latexFolding = foldService.of((state, from) => {
   const start = state.doc.lineAt(from);
@@ -325,6 +357,7 @@ export function Editor({
         highlightActiveLineGutter(),
         latex,
         latexFolding,
+        litLine,
         syntaxHighlighting(latexHighlights),
         indentOnInput(),
         bracketMatching(),

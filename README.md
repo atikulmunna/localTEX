@@ -3,10 +3,10 @@
 <p>
   <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="36" alt="Download for Windows"></picture></a>
   &nbsp;
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.1/localTEX_0.3.1_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.2/localTEX_0.3.2_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
 </p>
 
-Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.3.1). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
+Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.3.2). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
 
 A LaTeX editor for Windows and Mac that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
 
@@ -23,7 +23,7 @@ A LaTeX editor for Windows and Mac that runs entirely on your own computer. Writ
 localTEX runs on Macs with Apple silicon and macOS 26 or later. The window, toolbar, sidebar and menus are the system's own, so they follow your appearance and Liquid Glass settings.
 
 1. Install a LaTeX system: [MacTeX](https://tug.org/mactex/), which has every package, or [TinyTeX](https://yihui.org/tinytex/), which is small. Perl is already part of macOS.
-2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.3.1/localTEX_0.3.1_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.3.2/localTEX_0.3.2_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
 3. The first launch checks LaTeX and installs the common packages it lacks. With a new TinyTeX that takes a few seconds on a normal connection. Two large packages follow in the background while you write, about 135 MB together: the tool behind `biblatex` bibliographies, and extra fonts. A document that needs the bibliography tool waits for it, and the status bar shows how much has arrived. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
 
 If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX folder** (for MacTeX, `/Library/TeX/texbin`).
@@ -118,7 +118,7 @@ Click **Compile** (or press **Ctrl+Enter**). The PDF appears on the right and sc
 
 - **Formatting toolbar.** Select text and click: bold, italic, section headings, bulleted and numbered lists, indent, links, math, cross-references and citations (which list your labels and bibliography keys), and ready-made figure and table blocks. Press **Tab** to move between the parts of a figure or table to fill in. Tools that don't fit move into a **More** menu.
 - **Spell check** underlines misspelled words in your text but not in commands, math or labels. Right-click a word for suggestions or to add it to your dictionary. It uses the languages installed in Windows (**Windows Settings → Time & language → Language & region**); choose one in **Settings → Spelling language**.
-- **Jump between source and PDF.** Press **Ctrl+Shift+L** or click **Jump to PDF** to see where you are in the PDF. Double-click anywhere in the PDF to jump back to that line.
+- **Jump between source and PDF.** The arrows on the line between the two show the same place on the other side. **→**, or **Ctrl+Shift+L**, finds the word at the cursor in the PDF. **←** goes from the PDF to the source, starting at the place you last clicked or else at the lines you are reading. Double-clicking the PDF does the same. The place lights up for a moment.
 - **Word count** in the status bar counts your document's words, including files you `\input` or `\include`, and leaves out commands, math and comments.
 - **Navigate long documents** with the **Outline** tab in the sidebar, fold sections and environments from the left margin, and search every file with the **Search** tab.
 - **Write** and **Review** (top bar, or **Ctrl+J**) switch between a distraction-free editor and the editor beside the PDF.

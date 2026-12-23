@@ -24,6 +24,11 @@ export async function installDesktopDouble(
     modified?: Record<string, number>;
     /** The versions on offer. Tests never ask the real page. */
     versions?: { mac: string; windows: string };
+    /** The PDF of every finished build. */
+    pdf?: number[];
+    /** SyncTeX's answer for a source line, by its number, and for any place in the PDF. */
+    views?: Record<number, string>;
+    edit?: string;
     /** Files that start with \documentclass; given, no root is configured. */
     roots?: string[];
   } = {},
@@ -272,6 +277,11 @@ export async function installDesktopDouble(
         if (command === "record_version") {
           w.testIPC.recorded.push({ opened: args.opened, text: document.text });
           return;
+        }
+        if (command === "read_pdf") return new Uint8Array(options.pdf ?? []).buffer;
+        if (command === "synctex") {
+          w.testIPC.fileOps.push({ command, ...args });
+          return args.source ? (options.views?.[args.line] ?? "") : options.edit;
         }
         if (command === "list_versions") return structuredClone(w.testIPC.versions);
         if (command === "read_version")

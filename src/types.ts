@@ -141,8 +141,21 @@ export interface SearchResult {
   line: number;
   text: string;
 }
+/** A place in the PDF, in points from the page's top left corner. */
 export interface SyncPoint {
   page: number;
   x: number;
   y: number;
+}
+export interface SyncBox extends SyncPoint {
+  width: number;
+  height: number;
+}
+/** What to show in the PDF: the boxes a source line became, and the words around the cursor. */
+export interface SyncTarget {
+  boxes: SyncBox[];
+  words: string[];
+  /** Which of the words the cursor is at, or nearest to. */
+  at: number;
+  exact: boolean;
 }
