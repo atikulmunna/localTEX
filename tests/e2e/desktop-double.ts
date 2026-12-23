@@ -24,6 +24,8 @@ export async function installDesktopDouble(
     modified?: Record<string, number>;
     /** The versions on offer. Tests never ask the real page. */
     versions?: { mac: string; windows: string };
+    /** The folder of the ZIP file to import can't be written to. */
+    lockedZip?: boolean;
     /** The PDF of every finished build. */
     pdf?: number[];
     /** SyncTeX's answer for a source line, by its number, and for any place in the PDF. */
@@ -168,6 +170,8 @@ export async function installDesktopDouble(
           return options.modified ? (options.modified[args.directory] ?? null) : 1;
         if (command === "import_zip") {
           w.testIPC.fileOps.push({ command, ...args });
+          if (options.lockedZip && args.zip.startsWith(`${args.parent}/`))
+            throw "Couldn't create the project folder: Read-only file system (os error 30)";
           return "D:/Auto test";
         }
         if (command === "plugin:event|listen") {

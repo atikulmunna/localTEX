@@ -344,6 +344,20 @@ mod tests {
         assert!(!project.join(".DS_Store").exists());
         fs::remove_dir_all(base).unwrap();
     }
+    /// The interface looks for these words, and then asks for another folder (App.tsx).
+    #[test]
+    fn a_folder_that_cannot_be_written_to_is_named_as_the_reason() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("main.tex"), "text").unwrap();
+        let zip = folder.path().join("paper.zip");
+        let made = Command::new("/usr/bin/zip")
+            .args(["-q", "paper.zip", "main.tex"])
+            .current_dir(folder.path())
+            .status();
+        assert!(made.unwrap().success());
+        let error = import(&zip, &folder.path().join("missing")).unwrap_err();
+        assert!(error.contains("Couldn't create the project folder"), "{error}");
+    }
     #[test]
     fn damaged_and_hostile_files_leave_nothing_behind() {
         let base = std::env::temp_dir().join(format!("localtex-hostile-{}", std::process::id()));

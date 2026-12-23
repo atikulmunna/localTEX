@@ -198,16 +198,31 @@ test("Home stops a build that is still running", async ({ page }) => {
   expect(await ipc(page, "calls")).toContain("cancel_build");
 });
 
-test("a ZIP file becomes a project, next to the one opened last", async ({ page }) => {
+test("a ZIP file becomes a project next to it, after one question", async ({ page }) => {
   await installDesktopDouble(page, { mac: true, ...history() });
   await page.goto("/");
   await page.getByRole("button", { name: "Import ZIP" }).click();
   await expect(page.locator(".cm-content")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "folder is D:/Auto test" })).toBeVisible();
   expect(await ipc(page, "fileOps")).toEqual([
-    { command: "import_zip", zip: "C:/Downloads/My Paper.zip", parent: "D:/Papers" },
+    { command: "import_zip", zip: "C:/Downloads/My Paper.zip", parent: "C:/Downloads" },
   ]);
-  expect((await ipc(page, "dialogs"))[1].defaultPath).toBe("/Papers");
+  expect(await ipc(page, "dialogs")).toHaveLength(1);
   expect((await ipc(page, "settings")).recent[0]).toBe("D:/Auto test");
+});
+
+test("a ZIP file whose folder is read-only asks where the project goes", async ({ page }) => {
+  await installDesktopDouble(page, { mac: true, lockedZip: true, ...history() });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import ZIP" }).click();
+  await expect(page.locator(".cm-content")).toBeVisible();
+  expect((await ipc(page, "fileOps")).map((op: any) => op.parent)).toEqual([
+    "C:/Downloads",
+    "D:/Papers",
+  ]);
+  const [, folder] = await ipc(page, "dialogs");
+  expect(folder.title).toContain("Choose a folder");
+  expect(folder.defaultPath).toBe("/Papers");
 });
 
 test("the first launch offers ways to begin", async ({ page }) => {

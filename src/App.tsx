@@ -762,15 +762,21 @@ export default function App() {
     });
     if (typeof path === "string") await loadProject(path);
   }
-  /** Asks where a new project goes, starting next to the one opened last. */
-  async function chooseParent(title: string) {
+  /** Unpacks a ZIP file next to itself, or in a folder of the user's choice if that can't be. */
+  async function unpackZip(zip: string) {
+    try {
+      return await api.importZip(zip, zip.replace(/[\\/][^\\/]+$/, "") || "/");
+    } catch (e) {
+      // On a disk image, for example, or in a folder that localTEX may not write to.
+      if (!String(e).includes("Couldn't create the project folder")) throw e;
+    }
     const parent = await open({
       directory: true,
       multiple: false,
-      title,
+      title: "localTEX can't unpack the project next to its ZIP file. Choose a folder for it.",
       defaultPath: settings.recent[0]?.replace(/[\\/][^\\/]+[\\/]?$/, "") || undefined,
     });
-    return typeof parent === "string" ? parent : null;
+    return typeof parent === "string" ? api.importZip(zip, parent) : null;
   }
   /** Makes a project from a ZIP file, such as Overleaf's Download → Source. */
   async function importZip(zip?: string) {
@@ -783,10 +789,12 @@ export default function App() {
           filters: [{ name: "ZIP file", extensions: ["zip"] }],
         }));
       if (typeof file !== "string") return;
-      const parent = await chooseParent("Choose where to put the imported project");
-      if (!parent) return;
       setBusy(true);
-      await loadProject(await api.importZip(file, parent));
+      const directory = await unpackZip(file);
+      if (!directory) return;
+      await loadProject(directory);
+      if (projectRef.current?.directory === directory)
+        notify(`Imported. The project's folder is ${directory}`);
     } catch (e) {
       notify(e);
     } finally {
