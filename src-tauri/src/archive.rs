@@ -403,7 +403,8 @@ mod tests {
         let temporary = tempfile::tempdir().unwrap();
         let base = temporary.path();
         let zip = packed(base, &["main.tex", "figures/plot.pdf", ".DS_Store"], "deflate");
-        let project = import(&zip, base).unwrap();
+        // The interface passes the ZIP file's folder with the slash at its end.
+        let project = import(&zip, &base.join("")).unwrap();
         assert_eq!(project, base.join("My Paper"));
         assert_eq!(
             fs::read_to_string(project.join("figures/plot.pdf")).unwrap(),

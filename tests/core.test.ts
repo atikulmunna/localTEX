@@ -25,6 +25,7 @@ import {
 import type { DocumentFile, Project } from "../src/types.ts";
 import { timeAgo } from "../src/time.ts";
 import { findInPdf, lineAt, lineNear, pdfWords, syncBoxes, wordsAt, type TextRun } from "../src/jump.ts";
+import { changedFiles, OwnFiles } from "../src/outside.ts";
 import { SerialQueue } from '../src/serial.ts';
 import {
   applySetupEvent,
@@ -638,4 +639,33 @@ test("a click lights up the line under it, and reading starts below the header",
   const page = [...printed([[40, 1, "A running header"]]), ...paper];
   assert.equal(Math.round(lineNear(page, 45, 842)!.y), 341);
   assert.equal(lineNear([], 45, 842), null);
+});
+
+test("changes made by other programs are told from files that only look new", () => {
+  const file = (path: string, modified: number, size = 9) => ({ path, size, modified, editable: false });
+  const doc = (path: string, revision: string) => ({ path, text: "", revision });
+  const before = [file("main.tex", 1), file("a.tex", 1), file("plot.png", 1), file("old.png", 1)];
+  const after = [file("main.tex", 5), file("a.tex", 5), file("plot.png", 5), file("new.csv", 5)];
+  const known = new Map([["main.tex", "r1"], ["a.tex", "r1"]]);
+  // main.tex was saved again with the same text.
+  const documents = [doc("main.tex", "r1"), doc("a.tex", "r2")];
+  assert.deepEqual(
+    changedFiles(before, after, known, documents).map((f) => f.path),
+    ["a.tex", "plot.png", "new.csv", "old.png"],
+  );
+  assert.deepEqual(changedFiles(after, after, known, [doc("a.tex", "r1")]), []);
+});
+test("a file that LaTeX writes in every compile stops starting new ones", () => {
+  const own = new OwnFiles();
+  const plot = (modified: number) => ({ path: "plot.pdf", size: 1, modified, editable: false });
+  const build = (n: number) => ({ started: n * 100, ended: n * 100 + 50 });
+  const during = (n: number) => own.matters(plot(n * 100 + 20), build(n));
+  assert.deepEqual([1, 2, 3, 4, 5].map(during), [true, true, true, false, false]);
+  // Seen twice in one compile, it still counts once.
+  assert.equal(during(5), false);
+  // Changed while nothing compiles, it is the user's again.
+  assert.equal(own.matters(plot(590), build(5)), true);
+  assert.deepEqual([6, 6, 6, 7].map(during), [true, true, true, true]);
+  // One that is still running has no end yet.
+  assert.equal(own.matters(plot(900), { started: 800, ended: Infinity }), true);
 });

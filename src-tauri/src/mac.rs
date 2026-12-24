@@ -226,7 +226,7 @@ impl ToolbarController {
             "home" => ("Home", "Back to all projects"),
             "setup" => ("LaTeX Setup", "Show LaTeX setup"),
             "mode" => ("Layout", "Write, or review beside the PDF (⌘J)"),
-            "auto" => ("Auto Compile", "Compile automatically after a pause in typing"),
+            "auto" => ("Auto Compile", "Compile automatically"),
             "palette" => ("Commands", "Find a command or file (⌘K)"),
             "history" => ("History", "Earlier versions of this project"),
             "share" => ("Share", "Share the project as a ZIP file"),
@@ -548,9 +548,9 @@ fn show(app: &AppHandle, chrome: Chrome) {
                 item.setHidden(!project);
                 // Filled while it is on; toggle groups would use the system's colour instead.
                 let (style, tip) = if chrome.auto_compile {
-                    (NSToolbarItemStyle::Prominent, "Compiling automatically after a pause in typing")
+                    (NSToolbarItemStyle::Prominent, "Auto compile is on: when a project opens, its files change or you pause typing. Click to turn it off")
                 } else {
-                    (NSToolbarItemStyle::Plain, "Compile automatically after a pause in typing")
+                    (NSToolbarItemStyle::Plain, "Auto compile is off. Click to turn it on")
                 };
                 item.setStyle(style);
                 item.setToolTip(Some(&NSString::from_str(tip)));

@@ -9,6 +9,8 @@ export interface ProjectConfig {
 export interface ProjectFile {
   path: string;
   size: number;
+  /** When it last changed, in milliseconds since 1970. */
+  modified?: number;
   editable: boolean;
 }
 export interface Project {

@@ -31,6 +31,8 @@ pub struct ProjectConfig {
 pub struct Entry {
     pub path: String,
     pub size: u64,
+    /// When it last changed, in milliseconds since 1970.
+    pub modified: u64,
     pub editable: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -317,7 +319,13 @@ pub fn inspect(root: &Path) -> Result<Project> {
             );
         }
         let path = relative(root, entry.path());
-        let size = entry.metadata().map_err(|e| e.to_string())?.len();
+        let info = entry.metadata().map_err(|e| e.to_string())?;
+        let size = info.len();
+        let modified = info
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map_or(0, |time| time.as_millis() as u64);
         if path.ends_with(".tex") && size <= MAX_TEXT {
             if let Ok(bytes) = fs::read(entry.path()) {
                 let text = encoding::decode(&bytes, encoding::detect(&bytes));
@@ -333,6 +341,7 @@ pub fn inspect(root: &Path) -> Result<Project> {
         files.push(Entry {
             path,
             size,
+            modified,
             editable: editable(entry.path()),
         });
     }

@@ -85,6 +85,7 @@ import {
 import { demoDocuments, demoProject } from "./demo";
 import { SerialQueue } from "./serial";
 import { toggleWrap } from "./formatting";
+import { changedFiles, OwnFiles, type BuildSpan } from "./outside";
 import { fileManager, keys, latexDownload, mac, plainPath, trash } from "./platform";
 import type {
   BufferFile,
@@ -276,6 +277,8 @@ export default function App() {
     "idle" | "running" | "success" | "failed" | "cancelled"
   >("idle");
   const buildId = useRef<string | null>(null);
+  const buildSpan = useRef<BuildSpan>({ started: 0, ended: 0 });
+  const ownFiles = useRef(new OwnFiles());
   const queued = useRef(false);
   const buildRoot = useRef<string | null>(null);
   const [log, setLog] = useState("");
@@ -735,6 +738,7 @@ export default function App() {
       setTabs([]);
       selectActive("");
       updateProject(p);
+      ownFiles.current = new OwnFiles();
       setPdf(null);
       setPdfStale(false);
       setLog("");
@@ -953,7 +957,7 @@ export default function App() {
     }
     if (buildId.current || startingBuild.current) {
       queued.current = true;
-      notify("Your next build is queued.");
+      if (!automatic) notify("Your next build is queued.");
       return false;
     }
     startingBuild.current = true;
@@ -978,6 +982,8 @@ export default function App() {
         }
         return false;
       }
+      // Another program may be replacing it; when it is back, that starts a compile.
+      if (automatic && !p.files.some((f) => f.path === options.root)) return false;
       if (setupRef.current.status === "running") {
         // Compiling now would race the package installs; run once setup finishes.
         buildAfterSetup.current = true;
@@ -1025,6 +1031,7 @@ export default function App() {
       buildId.current = id;
       buildRoot.current = options.root;
       buildSerial.current = serial;
+      buildSpan.current = { started: Date.now(), ended: Infinity };
       setBuildStatus("running");
       setPdfStale(true);
       logRef.current = "";
@@ -1045,6 +1052,7 @@ export default function App() {
       return true;
     } catch (e) {
       buildId.current = null;
+      buildSpan.current.ended = Date.now();
       setBuildStatus("failed");
       queued.current = false;
       if (automatic) setAutoCompile(false);
@@ -1071,6 +1079,7 @@ export default function App() {
       return;
     }
     if (event.kind === "finished") {
+      buildSpan.current.ended = Date.now();
       setLog(logRef.current);
       const errors = diagnostics(logRef.current).filter(
         (d) => d.severity === "error",
@@ -1125,6 +1134,7 @@ export default function App() {
       notify(e);
     }
   }
+  /** Takes over what changed in the project's folder, and compiles again if that matters. */
   async function externalChanges() {
     const p = projectRef.current;
     if (!p) return;
@@ -1132,6 +1142,8 @@ export default function App() {
       const refreshed = await api.refresh(p.id);
       if (projectRef.current?.id !== p.id) return;
       updateProject(refreshed);
+      const known = new Map(currentDocs().map((d) => [d.path, d.revision]));
+      for (const b of buffers.current.values()) known.set(b.path, b.revision);
       for (const b of buffers.current.values()) {
         if (!refreshed.files.some((f) => f.path === b.path)) {
           b.missing = true;
@@ -1155,8 +1167,19 @@ export default function App() {
       }
       setDirtyVersion((v) => v + 1);
       const docs = await api.index(p.id);
-      if (projectRef.current?.id === p.id)
-        setDocuments(docs.map((d) => buffers.current.get(d.path) ?? d));
+      if (projectRef.current?.id !== p.id) return;
+      setDocuments(docs.map((d) => buffers.current.get(d.path) ?? d));
+      const changed = changedFiles(p.files, refreshed.files, known, docs).filter((file) =>
+        ownFiles.current.matters(file, buildSpan.current),
+      );
+      if (!changed.length) return;
+      editSerial.current++;
+      setPdfStale(true);
+      // Compiling saves first, and that has to wait for the user's choice between versions.
+      const undecided = Array.from(buffers.current.values()).some(
+        (b) => b.text !== b.savedText && (b.conflict || b.missing),
+      );
+      if (!undecided) scheduleAutoCompile();
     } catch (e) {
       notify(e);
     }
@@ -1176,6 +1199,7 @@ export default function App() {
       b.savedText = b.text;
       setBufferVersion((v) => v + 1);
       await discardDraft(b.path);
+      scheduleAutoCompile();
     } else b.savedText = b.conflict.text;
     b.revision = b.conflict.revision;
     b.conflict = undefined;
@@ -2034,7 +2058,7 @@ export default function App() {
                 className="auto-toggle"
                 aria-label="Auto compile"
                 aria-pressed={autoCompile}
-                title="Compile when a project opens, and after a pause in typing"
+                title="Compile when a project opens or its files change, and after a pause in typing"
                 onClick={() => setAutoCompile((value) => !value)}
               >
                 <span className="switch" aria-hidden="true" />
@@ -3048,8 +3072,8 @@ export default function App() {
                 <div>
                   <strong>Auto compile</strong>
                   <p>
-                    Compile when a project opens, and save and compile after 1.2
-                    seconds without typing. Desktop app only.
+                    Compile when a project opens, when another program changes its
+                    files, and after 1.2 seconds without typing. Desktop app only.
                   </p>
                 </div>
                 <input

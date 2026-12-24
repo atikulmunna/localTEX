@@ -73,7 +73,7 @@ export async function installDesktopDouble(
       directory: "D:/Auto test",
       roots: options.roots ?? ["main.tex"],
       folders: ["figures"],
-      files: [
+      files: <{ path: string; size: number; modified?: number; editable: boolean }[]>[
         { path: "figures/plot.png", size: 68, editable: false },
         ...(options.latexmkrc
           ? [{ path: "latexmkrc", size: 40, editable: true }]
@@ -123,6 +123,28 @@ export async function installDesktopDouble(
       },
       emit(event: string, payload: unknown) {
         callbacks.get(listeners.get(event)!)?.({ payload });
+      },
+      /** Another program changes the open file's text, or other files, at this moment. */
+      outside(change: { text?: string; files?: string[] }) {
+        if (change.text !== undefined) {
+          document.revision = document.text === change.text ? document.revision : crypto.randomUUID();
+          document.text = change.text;
+        }
+        const names = change.files ?? [document.path];
+        project.files = project.files.filter((f) => !names.includes(f.path));
+        for (const path of names)
+          project.files.push({
+            path,
+            size: 80,
+            modified: Date.now(),
+            editable: path.endsWith(".tex"),
+          });
+        this.emit("files-changed", { projectId: "test", paths: names });
+      },
+      /** Another program deletes a file. */
+      remove(path: string) {
+        project.files = project.files.filter((f) => f.path !== path);
+        this.emit("files-changed", { projectId: "test", paths: [path] });
       },
       output(text: string) {
         const build = this.builds.at(-1);
@@ -206,8 +228,9 @@ export async function installDesktopDouble(
           return;
         }
         if (command === "open_project") opening = !options.openingBuild;
+        // A copy, as over the real bridge: the app compares it with the one it has.
         if (command === "open_project" || command === "refresh_project")
-          return project;
+          return structuredClone(project);
         if (command === "index_project") return [{ ...document }];
         if (command === "load_drafts") return [];
         if (command === "read_file") return { ...document, path: args.path };
