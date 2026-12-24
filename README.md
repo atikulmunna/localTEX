@@ -3,7 +3,7 @@
 <p>
   <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.4.0/localTEX_0.4.0_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="56" alt="Download for Windows, version 0.4.0"></picture></a>
   &nbsp;
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.2/localTEX_0.3.2_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="56" alt="Download for Mac, version 0.3.2"></picture></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.4.1/localTEX_0.4.1_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="56" alt="Download for Mac, version 0.4.1"></picture></a>
 </p>
 
 Windows 10 and 11, 64-bit · macOS 26 or later on Apple silicon. You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
@@ -23,7 +23,7 @@ A LaTeX editor for Windows and Mac that runs entirely on your own computer. Writ
 localTEX runs on Macs with Apple silicon and macOS 26 or later. The window, toolbar, sidebar and menus are the system's own, so they follow your appearance and Liquid Glass settings.
 
 1. Install a LaTeX system: [MacTeX](https://tug.org/mactex/), which has every package, or [TinyTeX](https://yihui.org/tinytex/), which is small. Perl is already part of macOS.
-2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.3.2/localTEX_0.3.2_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
+2. [Download localTEX for Mac](https://github.com/atikulmunna/localTEX/releases/download/v0.4.1/localTEX_0.4.1_aarch64.dmg), open the disk image and drag **localTEX** to Applications. The app isn't notarized by Apple yet, so macOS blocks it at first: try to open it once, then choose **Open Anyway** in **System Settings → Privacy & Security**.
 3. The first launch checks LaTeX and installs the common packages it lacks. With a new TinyTeX that takes a few seconds on a normal connection. Two large packages follow in the background while you write, about 135 MB together: the tool behind `biblatex` bibliographies, and extra fonts. A document that needs the bibliography tool waits for it, and the status bar shows how much has arrived. This works with TinyTeX, or any TeX Live in a folder you can write to. MacTeX belongs to the administrator, so add packages to it with **TeX Live Utility**.
 
 If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX folder** (for MacTeX, `/Library/TeX/texbin`).
@@ -31,7 +31,6 @@ If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX f
 The rest of this guide is written for Windows. On a Mac:
 
 - Use **⌘** wherever it says Ctrl. The exceptions are redo (⇧⌘Z), fold and unfold (⌥⌘[ and ⌥⌘]) and select a column (⌥-drag). ⌃⌘S also shows or hides the sidebar, ⌘. stops a compile, and every command is in the menu bar.
-- **Import ZIP** also asks which folder to put the project in (version 0.3.2).
 - **Share** in the toolbar, or **File → Share…**, saves your work, packs the project into a ZIP file and opens the share menu (AirDrop, Mail, Messages and so on). The ZIP holds the files you see in the sidebar, without build output or hidden folders.
 - The house button in the toolbar goes to the home screen, and the **History** button next to Share opens the version history.
 - **Compiling is faster with pdfLaTeX.** Loading a document's packages often takes longer than typesetting it, so localTEX saves them after the first build and starts the next previews from there until you change the preamble. Exported PDFs are always built in full.
