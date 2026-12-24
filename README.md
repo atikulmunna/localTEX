@@ -1,12 +1,12 @@
 # localTEX
 
 <p>
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="36" alt="Download for Windows"></picture></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.4.0/localTEX_0.4.0_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="56" alt="Download for Windows, version 0.4.0"></picture></a>
   &nbsp;
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.2/localTEX_0.3.2_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="36" alt="Download for Mac"></picture></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.3.2/localTEX_0.3.2_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="56" alt="Download for Mac, version 0.3.2"></picture></a>
 </p>
 
-Windows 10 and 11, 64-bit (version 0.1.1) · macOS 26 or later on Apple silicon (version 0.3.2). You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
+Windows 10 and 11, 64-bit · macOS 26 or later on Apple silicon. You also need LaTeX itself: see the steps for [Windows](#install-on-windows) or [Mac](#install-on-a-mac).
 
 A LaTeX editor for Windows and Mac that runs entirely on your own computer. Write on the left, see the PDF on the right, and keep your work in ordinary folders that any other LaTeX editor can open.
 
@@ -31,6 +31,7 @@ If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX f
 The rest of this guide is written for Windows. On a Mac:
 
 - Use **⌘** wherever it says Ctrl. The exceptions are redo (⇧⌘Z), fold and unfold (⌥⌘[ and ⌥⌘]) and select a column (⌥-drag). ⌃⌘S also shows or hides the sidebar, ⌘. stops a compile, and every command is in the menu bar.
+- **Import ZIP** also asks which folder to put the project in (version 0.3.2).
 - **Share** in the toolbar, or **File → Share…**, saves your work, packs the project into a ZIP file and opens the share menu (AirDrop, Mail, Messages and so on). The ZIP holds the files you see in the sidebar, without build output or hidden folders.
 - The house button in the toolbar goes to the home screen, and the **History** button next to Share opens the version history.
 - **Compiling is faster with pdfLaTeX.** Loading a document's packages often takes longer than typesetting it, so localTEX saves them after the first build and starts the next previews from there until you change the preamble. Exported PDFs are always built in full.
@@ -62,7 +63,7 @@ localTEX runs on Windows 10 and 11 (64-bit). You'll need an internet connection 
 
 ### Step 3: Install localTEX
 
-1. [Download localTEX for Windows](https://github.com/atikulmunna/localTEX/releases/download/v0.1.1/localTEX_0.1.1_x64-setup.exe) and run the installer.
+1. [Download localTEX for Windows](https://github.com/atikulmunna/localTEX/releases/download/v0.4.0/localTEX_0.4.0_x64-setup.exe) and run the installer.
 2. Windows may show **"Windows protected your PC"**, because the installer isn't digitally signed yet. Click **More info**, then **Run anyway**.
 3. localTEX installs for your Windows account only, so it doesn't need administrator rights. It adds a Start menu entry and a desktop shortcut.
 
@@ -214,7 +215,13 @@ npm run package
 
 The installer is written to `src-tauri/target/release/bundle/nsis/`. The first run may download the NSIS tooling and the WebView2 bootstrapper. Installers are **unsigned** unless a signing certificate is configured, so don't describe an unsigned build as a verified public release. To build only the executable, run `npm run tauri -- build --no-bundle`.
 
-### Release a Mac version
+### Release a new version
+
+Windows and Mac share the code and get separate releases, each when it has something new. They share one row of version numbers, because a tag can be used only once. Change the version under the download button (`docs/download-*.svg`), the README's links and `docs/versions.json` together; a test compares them.
+
+The Windows installer is the one GitHub builds in the **Windows desktop checks** of the released commit. Publish it as `localTEX_VERSION_x64-setup.exe` in the release `vVERSION` before `main` names that version.
+
+### Sign a Mac version
 
 The app installs an update only if its disk image was signed with the key whose public half is in `src-tauri/src/update.rs`:
 

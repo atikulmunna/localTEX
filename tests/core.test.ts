@@ -564,6 +564,9 @@ test("the versions the app looks up are the ones the README offers", () => {
   const links = (pattern: RegExp) => [...new Set([...read("README.md").matchAll(pattern)].map((m) => m[1]))];
   assert.deepEqual(links(/localTEX_([\d.]+)_aarch64\.dmg/g), [offered.mac]);
   assert.deepEqual(links(/localTEX_([\d.]+)_x64-setup\.exe/g), [offered.windows]);
+  for (const system of ["windows", "mac"])
+    for (const picture of [`docs/download-${system}.svg`, `docs/download-${system}-dark.svg`])
+      assert.match(read(picture), new RegExp(`>v${offered[system]}<`), picture);
 });
 test("the app may open every web page it links to, and no others", () => {
   const source = readdirSync("src")
