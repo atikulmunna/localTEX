@@ -25,7 +25,7 @@ test("a large download shows how much has arrived", async ({ page }) => {
 test("first launch sets up LaTeX in a dialog that can keep running in the background", async ({
   page,
 }) => {
-  await installDesktopDouble(page, { setupComplete: false });
+  await installDesktopDouble(page, { setupComplete: false, openingBuild: true });
   await page.goto("/");
   const dialog = page.getByRole("dialog", { name: "Set up LaTeX" });
   await expect(dialog).toBeVisible();

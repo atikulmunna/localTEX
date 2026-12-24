@@ -1010,11 +1010,12 @@ fn launch_build(
     };
     // A PDF written after this point comes from this build, even if LaTeX reported errors.
     let launched = SystemTime::now();
+    let forced = (!fast && preamble::take_used(&tex)) || force || install;
     let (child, job) = if fast {
         preamble::mark_used(&tex);
         launch(compiler::Quality::Fast, force)?
     } else {
-        launch(full_quality, preamble::take_used(&tex) || force || install)?
+        launch(full_quality, forced)?
     };
     let child = Arc::new(Mutex::new(child));
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -1066,9 +1067,21 @@ fn launch_build(
             (clean, timed_out)
         };
         let (mut clean, mut timed_out) = finish(&job);
+        let stem = std::path::Path::new(&document)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let written = |extension: &str| {
+            fs::metadata(build_dir.join(format!("{stem}.{extension}")))
+                .and_then(|m| m.modified())
+                .is_ok_and(|modified| modified >= launched)
+        };
         // Errors are always reported by a full build, so a saved preamble can't cause one.
+        // After a build with errors, latexmk only says that there were some and runs nothing;
+        // the engine writes a log whenever it does run.
+        let repeated = !fast && !forced && !written("log");
         let mut retried = false;
-        if fast && !clean && !timed_out {
+        if (fast || repeated) && !clean && !timed_out {
             let state = app.state::<AppState>();
             let mut active = state.build.lock().unwrap();
             // Cancel takes the same lock, so it stops either this build or the next.
@@ -1084,7 +1097,7 @@ fn launch_build(
                 });
             drop(active);
             if let Some(job) = next {
-                retried = true;
+                retried = fast;
                 (clean, timed_out) = finish(&job);
             }
         }
@@ -1092,17 +1105,10 @@ fn launch_build(
         if (retried || !fast) && !cancelled && !timed_out {
             preamble::full_build(&tex, clean, retried);
         }
-        let stem = std::path::Path::new(&document)
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy();
         let pdf = build_dir.join(format!("{stem}.pdf"));
         // latexmk exits with an error whenever LaTeX reported one, but with -f it still
         // writes the PDF for recoverable errors. Show that PDF; the log lists the errors.
-        let fresh = fs::metadata(&pdf)
-            .and_then(|m| m.modified())
-            .is_ok_and(|modified| modified >= launched);
-        let mut success = (clean || fresh) && !cancelled && !timed_out && pdf.exists();
+        let mut success = (clean || written("pdf")) && !cancelled && !timed_out && pdf.exists();
         let state = app.state::<AppState>();
         if success {
             let snapshot = build_dir.join(format!(

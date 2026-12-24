@@ -268,6 +268,10 @@ export default function App() {
   const setupQueue = useRef<SetupEvent[]>([]);
   const setupFlush = useRef<ReturnType<typeof setTimeout> | null>(null);
   const buildAfterSetup = useRef(false);
+  /** Counts the projects opened, each of which is compiled once it is on screen. */
+  const [openings, setOpenings] = useState(0);
+  /** The project is being closed, so its build is stopped without showing its log. */
+  const leaving = useRef(false);
   const [buildStatus, setBuildStatus] = useState<
     "idle" | "running" | "success" | "failed" | "cancelled"
   >("idle");
@@ -605,10 +609,29 @@ export default function App() {
     if (autoTimer.current) clearTimeout(autoTimer.current);
     if (draftTimer.current) clearTimeout(draftTimer.current);
     if (indexTimer.current) clearTimeout(indexTimer.current);
-    if (buildId.current || (startingBuild.current && !waitingForPackages.current)) {
-      notify("Cancel the current build before leaving this project.");
+    if (buildDone.current) {
+      notify("Wait for the PDF export to finish before leaving this project.");
       return false;
     }
+    return (await settleEdits()) && (await stopBuild());
+  }
+  /** Stops the build that is running: a preview has no use once its project is closed. */
+  async function stopBuild() {
+    const busy = () =>
+      buildId.current || (startingBuild.current && !waitingForPackages.current);
+    leaving.current = true;
+    for (let wait = 0; busy() && wait < 100; wait++) {
+      // Asked again now and then, because a build that is only starting can't be stopped yet.
+      if (buildId.current && wait % 10 === 0) await cancelBuild();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    leaving.current = false;
+    if (!busy()) return true;
+    notify("The compile that is running couldn’t be stopped. Try again in a moment.");
+    return false;
+  }
+  /** Asks what to do with unsaved edits, and says whether the project may be left. */
+  async function settleEdits() {
     if (
       !Array.from(buffers.current.values()).some((b) => b.text !== b.savedText)
     )
@@ -745,6 +768,7 @@ export default function App() {
         selectActive(first);
       }
       opened = true;
+      setOpenings((n) => n + 1);
     } catch (e) {
       notify(e);
     } finally {
@@ -966,7 +990,8 @@ export default function App() {
       waitingForPackages.current = true;
       if (packageFetch.current) await packageFetch.current;
       if (setupRef.current.later.includes("biber") && needsBiber(currentDocs())) {
-        if (!automatic)
+        // Without a PDF on screen, an automatic build should explain the wait as well.
+        if (!automatic || !pdf)
           notify(
             "This document needs the bibliography tool, which is still downloading. Your build starts as soon as it’s here.",
           );
@@ -1065,8 +1090,10 @@ export default function App() {
         }
       } else {
         setPdfStale(true);
-        setShowOutput(true);
-        if (!diagnostics(logRef.current).length) setOutputTab("log");
+        if (!leaving.current) {
+          setShowOutput(true);
+          if (!diagnostics(logRef.current).length) setOutputTab("log");
+        }
       }
       // Only now, once a large PDF has loaded, so the status doesn't flash "Changes since
       // last build" in between. A compile requested meanwhile was queued and starts below.
@@ -1484,10 +1511,6 @@ export default function App() {
     } catch (e) {
       return notify(e);
     }
-    // A preview build has no use once its project is closed.
-    if (buildId.current) await cancelBuild();
-    for (let wait = 0; buildId.current && wait < 60; wait++)
-      await new Promise((resolve) => setTimeout(resolve, 50));
     await closeProject();
   }
   /** Files dropped on the window go into the project; on the home screen they become one. */
@@ -1643,6 +1666,13 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [notice]);
   // After an update the project that was open comes back, once the settings are here.
+  useEffect(() => {
+    if (!openings || !autoCompile) return;
+    // Without LaTeX this could only fail; setup already says what is missing.
+    if (setupRef.current.failure?.problem.startsWith("missing-")) return;
+    void build(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openings]);
   const [reopening, setReopening] = useState("");
   useEffect(() => {
     if (reopening) void loadProject(reopening);
@@ -2004,7 +2034,7 @@ export default function App() {
                 className="auto-toggle"
                 aria-label="Auto compile"
                 aria-pressed={autoCompile}
-                title="Save and compile after a pause in typing"
+                title="Compile when a project opens, and after a pause in typing"
                 onClick={() => setAutoCompile((value) => !value)}
               >
                 <span className="switch" aria-hidden="true" />
@@ -3018,8 +3048,8 @@ export default function App() {
                 <div>
                   <strong>Auto compile</strong>
                   <p>
-                    Save and update the PDF after 1.2 seconds without typing.
-                    Desktop app only.
+                    Compile when a project opens, and save and compile after 1.2
+                    seconds without typing. Desktop app only.
                   </p>
                 </div>
                 <input

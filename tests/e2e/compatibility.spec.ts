@@ -73,7 +73,7 @@ test("a template with a separate highlights file compiles main.tex", async ({
 test("when the main document is unclear, Compile asks once and remembers", async ({
   page,
 }) => {
-  await installDesktopDouble(page, { roots: ["paper.tex", "response.tex"] });
+  await installDesktopDouble(page, { roots: ["paper.tex", "response.tex"], openingBuild: true });
   await openProject(page);
   await page.getByRole("button", { name: "Auto compile" }).click();
   await page.getByRole("button", { name: /^Compile/ }).click();
@@ -131,13 +131,12 @@ test("a document in draft mode explains its empty figures and fixes them in one 
   page,
 }) => {
   await installDesktopDouble(page, {
+    openingBuild: true,
     text: String.raw`\documentclass[journal, draft, twoside,web]{ieeecolor}` +
       "\n\\usepackage{graphicx}\n\\begin{document}\\includegraphics{fig.png}\\end{document}",
   });
   await openProject(page);
-  await page.getByRole("button", { name: "Auto compile" }).click();
   const notice = page.locator(".pdf-notice");
-  await page.locator(".compile-button").click();
   await expect.poll(async () => (await recorded(page)).builds.length).toBe(1);
   // Only once there is a PDF to explain.
   await expect(notice).toHaveCount(0);

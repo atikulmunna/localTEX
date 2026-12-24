@@ -28,6 +28,11 @@ export async function installDesktopDouble(
     zip?: string;
     /** The folder of the ZIP file to import can't be written to. */
     lockedZip?: boolean;
+    /**
+     * Leaves the build that starts when a project opens to the test. Otherwise it finds
+     * everything up to date, and only the builds after it are recorded.
+     */
+    openingBuild?: boolean;
     /** The PDF of every finished build. */
     pdf?: number[];
     /** SyncTeX's answer for a source line, by its number, and for any place in the PDF. */
@@ -53,6 +58,7 @@ export async function installDesktopDouble(
     const callbacks = new Map<number, Function>();
     const listeners = new Map<string, number>();
     let next = 1;
+    let opening = false;
     const document = {
       path: "main.tex",
       text:
@@ -199,6 +205,7 @@ export async function installDesktopDouble(
           w.testIPC.setups.push(args);
           return;
         }
+        if (command === "open_project") opening = !options.openingBuild;
         if (command === "open_project" || command === "refresh_project")
           return project;
         if (command === "index_project") return [{ ...document }];
@@ -211,6 +218,27 @@ export async function installDesktopDouble(
             revision: String(Number(document.revision) + 1),
           });
           return document.revision;
+        }
+        if (command === "cancel_build" && w.testIPC.builds.length) {
+          const { buildId } = w.testIPC.builds.at(-1);
+          setTimeout(() => w.testIPC.emit("build-event", {
+            projectId: "test",
+            buildId,
+            kind: "finished",
+            success: false,
+            text: "Build cancelled",
+          }), 50);
+        }
+        if (command === "start_build" && opening) {
+          opening = false;
+          setTimeout(() => w.testIPC.emit("build-event", {
+            projectId: "test",
+            buildId: args.buildId,
+            kind: "finished",
+            success: true,
+            text: "PDF is up to date",
+          }));
+          return;
         }
         if (command === "start_build")
           w.testIPC.builds.push({ ...args, text: document.text });

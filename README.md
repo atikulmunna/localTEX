@@ -116,7 +116,7 @@ Click **All changes saved** in the status bar to open the version history. local
 
 ### Compile and view the PDF
 
-Click **Compile** (or press **Ctrl+Enter**). The PDF appears on the right and scrolls continuously through every page. With **Auto** on (the default), localTEX saves and recompiles about a second after you stop typing.
+Click **Compile** (or press **Ctrl+Enter**). The PDF appears on the right and scrolls continuously through every page. With **Auto** on (the default), localTEX also compiles a project each time you open it, and saves and recompiles about a second after you stop typing.
 
 - **Which file is compiled:** localTEX finds the file with `\documentclass`. If a project has several (an Elsevier template's `highlights.tex`, for example), it uses `main.tex`, and asks you only if it still can't tell. You can change it any time in **Settings → Project → Root document**, or with a `% !TeX root = main.tex` comment at the top of a file.
 - **Errors** show up in the editor next to the line and in the **Problems** panel below, errors first. As in Overleaf, an error LaTeX can recover from (a character it can't print, for example) doesn't cost you the PDF: you get the PDF, and the status bar says how many errors to fix. An error in a bibliography entry says so and quotes the entry. If a build fails outright, the last good PDF stays visible, marked as a previous build.

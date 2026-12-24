@@ -184,15 +184,6 @@ test("Home stops a build that is still running", async ({ page }) => {
   await open(page);
   await act(page, "compile");
   await expect.poll(async () => (await chrome(page)).building).toBe(true);
-  await page.evaluate(() => {
-    const t = (window as any).testIPC;
-    const invoke = (window as any).__TAURI_INTERNALS__.invoke;
-    (window as any).__TAURI_INTERNALS__.invoke = async (command: string, args: any) => {
-      const result = await invoke(command, args);
-      if (command === "cancel_build") setTimeout(() => t.finish(), 100);
-      return result;
-    };
-  });
   await act(page, "home");
   await expect(page.getByRole("heading", { name: "All projects" })).toBeVisible();
   expect(await ipc(page, "calls")).toContain("cancel_build");

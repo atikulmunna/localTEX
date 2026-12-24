@@ -90,8 +90,8 @@ test("a newly added package is fetched on save; a misspelled one is reported onc
 });
 
 /** Opens a project while the packages that follow setup are still on their way. */
-async function openEarly(page: Page, text: string) {
-  await installDesktopDouble(page, { text });
+async function openEarly(page: Page, text: string, openingBuild = false) {
+  await installDesktopDouble(page, { text, openingBuild });
   await page.addInitScript(() => {
     const t = (window as any).testIPC;
     t.holdLater = true;
@@ -141,9 +141,10 @@ test("a document with a biblatex bibliography waits for its tool", async ({ page
     String.raw`\documentclass{article}
 \usepackage[style=authoryear]{biblatex}
 \begin{document}Hi\end{document}`,
+    true,
   );
   await expect(page.locator(".statusbar")).toContainText("Getting the bibliography tool");
-  await page.getByRole("button", { name: /^Compile/ }).click();
+  // The compile that starts as the project opens says what it waits for.
   await expect(page.getByRole("status").filter({ hasText: "still downloading" })).toBeVisible();
   await page.waitForTimeout(300);
   expect((await recorded(page)).builds.length).toBe(0);

@@ -51,7 +51,8 @@ test("turning auto off cancels pending work and keeps manual compilation", async
   expect((await recorded(page)).builds.length).toBe(0);
   await page.getByRole("button", { name: /^Compile/ }).click();
   await expect.poll(async () => (await recorded(page)).builds.length).toBe(1);
-  expect((await recorded(page)).builds[0].force).toBe(true);
+  // The project was compiled when it opened, so only the edit has to run.
+  expect((await recorded(page)).builds[0].force).toBe(false);
 });
 
 test("a missing package offers one click to install it and compile again", async ({
