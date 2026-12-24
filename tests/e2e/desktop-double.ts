@@ -24,6 +24,8 @@ export async function installDesktopDouble(
     modified?: Record<string, number>;
     /** The versions on offer. Tests never ask the real page. */
     versions?: { mac: string; windows: string };
+    /** The ZIP file the user picks to import. */
+    zip?: string;
     /** The folder of the ZIP file to import can't be written to. */
     lockedZip?: boolean;
     /** The PDF of every finished build. */
@@ -170,7 +172,7 @@ export async function installDesktopDouble(
           return options.modified ? (options.modified[args.directory] ?? null) : 1;
         if (command === "import_zip") {
           w.testIPC.fileOps.push({ command, ...args });
-          if (options.lockedZip && args.zip.startsWith(`${args.parent}/`))
+          if (options.lockedZip && args.zip.startsWith(args.parent))
             throw "Couldn't create the project folder: Read-only file system (os error 30)";
           return "D:/Auto test";
         }
@@ -182,7 +184,7 @@ export async function installDesktopDouble(
           w.testIPC.chrome = args.chrome;
           return;
         }
-        if (command === "share_project") {
+        if (command === "share_project" || command === "save_zip") {
           w.testIPC.fileOps.push({ command, ...args, text: document.text });
           return;
         }
@@ -223,10 +225,13 @@ export async function installDesktopDouble(
         if (command === "plugin:dialog|open") {
           w.testIPC.dialogs.push(args.options);
           if (args.options.directory) return "D:/Papers";
-          if (args.options.filters) return "C:/Downloads/My Paper.zip";
+          if (args.options.filters) return options.zip ?? "C:/Downloads/My Paper.zip";
           return ["C:/Pictures/chart.png"];
         }
-        if (command === "plugin:dialog|save") return "C:/Exports/paper.pdf";
+        if (command === "plugin:dialog|save") {
+          w.testIPC.dialogs.push(args.options);
+          return `C:/Exports/paper.${args.options.filters[0].extensions[0]}`;
+        }
         if (command === "export_pdf") {
           w.testIPC.fileOps.push({ command, ...args });
           return;

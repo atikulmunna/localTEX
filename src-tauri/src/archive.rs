@@ -5,35 +5,54 @@
 //! such as "résumé.tex" turns to gibberish on Windows and Overleaf; this one marks them.
 use flate2::{read::DeflateDecoder, write::DeflateEncoder, Compression, Crc};
 use localtex_core::workspace::{self, Result};
-use objc2_foundation::NSTimeZone;
 use std::{
     fs,
     io::{BufWriter, Read, Write},
     path::{Component, Path, PathBuf},
-    time::UNIX_EPOCH,
+    time::{Duration, UNIX_EPOCH},
 };
 
 const TOO_LARGE: &str = "This project is too large to share as a ZIP file (4 GB).";
 /// Version 2.0 of the format, and general flag 11: names are UTF-8.
 const HEADER: [u8; 6] = [20, 0, 0x00, 0x08, 8, 0];
 
-/// Writes `<project>.zip` into `folder` and returns its path.
-pub fn create(root: &Path, folder: &Path) -> Result<PathBuf> {
+/// Writes `<project>.zip` into `folder` and returns its path. ZIP files store the local time,
+/// without saying which zone that was: `zone` is its distance from UTC in seconds.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn create(root: &Path, folder: &Path, zone: i64) -> Result<PathBuf> {
     let project = workspace::inspect(root)?;
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let destination = folder.join(format!("{}.zip", project.name));
     let file = fs::File::create(&destination).map_err(|e| e.to_string())?;
     let mut out = BufWriter::new(file);
-    write(root, &project, &mut out)
+    write(root, &project, zone, &mut out)
         .and_then(|()| out.flush().map_err(|e| e.to_string()))
         // A half-written archive must never be shared.
         .inspect_err(|_| drop(fs::remove_file(&destination)))?;
     Ok(destination)
 }
+/// Writes the project to the ZIP file the user chose. A file that is already there is replaced
+/// only once the new one is complete.
+pub fn save(root: &Path, destination: &Path, zone: i64) -> Result<()> {
+    let failed = |e: std::io::Error| format!("Couldn't save the ZIP file: {e}");
+    let mut project = workspace::inspect(root)?;
+    // Saved in the project itself, it must not hold the copy from the last time.
+    if let Ok(earlier) = fs::canonicalize(destination) {
+        project.files.retain(|file| {
+            fs::canonicalize(root.join(&file.path)).map_or(true, |path| path != earlier)
+        });
+    }
+    let folder = destination.parent().ok_or("Choose a folder for the ZIP file.")?;
+    let mut file = tempfile::NamedTempFile::new_in(folder).map_err(failed)?;
+    let mut out = BufWriter::new(&mut file);
+    write(root, &project, zone, &mut out)?;
+    out.flush().map_err(failed)?;
+    drop(out);
+    file.persist(destination).map_err(|e| failed(e.error))?;
+    Ok(())
+}
 
-fn write(root: &Path, project: &workspace::Project, out: &mut impl Write) -> Result<()> {
-    // ZIP files store the local time, without saying which zone that was.
-    let zone = NSTimeZone::localTimeZone().secondsFromGMT() as i64;
+fn write(root: &Path, project: &workspace::Project, zone: i64, out: &mut impl Write) -> Result<()> {
     let mut directory = Vec::new();
     let mut offset = 0u32;
     for entry in &project.files {
@@ -136,13 +155,26 @@ pub fn import(zip: &Path, parent: &Path) -> Result<PathBuf> {
             }
             destination = parent.join(format!("{name} ({n})"));
         }
-        fs::rename(&unpacked, &destination).map_err(|e| e.to_string())?;
+        rename(&unpacked, &destination).map_err(|e| e.to_string())?;
         Ok(destination)
     });
     if result.is_err() {
         let _ = fs::remove_dir_all(&unpacked);
     }
     result
+}
+
+/// Windows refuses to rename a folder while a virus scanner still reads its new files.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 0..30 {
+        match fs::rename(from, to) {
+            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
+    fs::rename(from, to)
 }
 
 struct Entry {
@@ -181,6 +213,8 @@ fn entries(bytes: &[u8]) -> Result<Vec<Entry>> {
         let name = bytes.get(at + 46..at + 46 + length).ok_or(NOT_A_ZIP)?;
         // Windows tools have written backslashes, and names that aren't UTF-8.
         let path = String::from_utf8_lossy(name).replace('\\', "/");
+        // Some tools name every file from the folder they packed: "./main.tex".
+        let path = path.trim_start_matches("./").to_string();
         let unix_mode = number(bytes, at + 38, 4)? >> 16;
         let last = path.rsplit('/').next().unwrap_or("");
         let skipped = last.is_empty()
@@ -254,7 +288,7 @@ fn unpack(bytes: &[u8], entries: &[Entry], top: Option<&str>, folder: &Path) -> 
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use super::*;
     use std::process::Command;
@@ -269,9 +303,31 @@ mod tests {
         assert_eq!(dos_time(0), 1 << 21 | 1 << 16);
     }
 
+    /// Unpacks with the system's own tools, which check the format, sizes and checksums.
+    #[cfg(target_os = "macos")]
+    fn unpack_with_system(zip: &Path, folder: &Path) {
+        let test = Command::new("/usr/bin/unzip").arg("-tq").arg(zip).output().unwrap();
+        assert!(test.status.success(), "{test:?}");
+        let ditto = Command::new("/usr/bin/ditto").args(["-x", "-k"]).args([zip, folder]).status();
+        assert!(ditto.unwrap().success());
+    }
+    #[cfg(windows)]
+    fn unpack_with_system(zip: &Path, folder: &Path) {
+        let script = "Add-Type -AssemblyName System.IO.Compression.FileSystem; \
+            [IO.Compression.ZipFile]::ExtractToDirectory($env:TEST_ZIP, $env:TEST_FOLDER)";
+        let made = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("TEST_ZIP", zip)
+            .env("TEST_FOLDER", folder)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+
     #[test]
     fn a_shared_project_unpacks_with_its_names_and_without_build_files() {
-        let base = std::env::temp_dir().join(format!("localtex-zip-{}", std::process::id()));
+        let temporary = tempfile::tempdir().unwrap();
+        let base = temporary.path();
         let root = base.join("Research বাংলা notes");
         fs::create_dir_all(root.join("chapters")).unwrap();
         fs::create_dir_all(root.join(".localtex/build")).unwrap();
@@ -284,21 +340,13 @@ mod tests {
         fs::write(root.join(".localtex/build/main.pdf"), "build output").unwrap();
         fs::write(root.join(".git/config"), "private").unwrap();
 
-        let zip = create(&root, &base.join("out")).unwrap();
+        let zip = create(&root, &base.join("out"), 6 * 3600).unwrap();
         assert_eq!(zip.file_name().unwrap(), "Research বাংলা notes.zip");
         assert!(fs::metadata(&zip).unwrap().len() < text.len() as u64);
         let bytes = fs::read(&zip).unwrap();
         assert_eq!(bytes[7] & 0x08, 0x08, "names must be marked as UTF-8");
-        // Apple's own tools check the format, sizes and checksums.
-        let test = Command::new("/usr/bin/unzip").arg("-tq").arg(&zip).output().unwrap();
-        assert!(test.status.success(), "{test:?}");
         let unpacked = base.join("unpacked");
-        let ditto = Command::new("/usr/bin/ditto")
-            .args(["-x", "-k"])
-            .args([&zip, &unpacked])
-            .status()
-            .unwrap();
-        assert!(ditto.success());
+        unpack_with_system(&zip, &unpacked);
         let copy = workspace::inspect(&unpacked.join("Research বাংলা notes")).unwrap();
         let names: Vec<_> = copy.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(names, ["chapters/[x] অধ্যায়.tex", "empty.bib", "main.tex"]);
@@ -306,62 +354,77 @@ mod tests {
         assert_eq!(fs::read_to_string(main).unwrap(), text);
         assert!(!unpacked.join("Research বাংলা notes/.git").exists());
         // And localTEX imports it again, next to the original without touching it.
-        let imported = import(&zip, &base).unwrap();
+        let imported = import(&zip, base).unwrap();
         assert_eq!(imported.file_name().unwrap(), "Research বাংলা notes (2)");
         assert_eq!(fs::read_to_string(imported.join("main.tex")).unwrap(), text);
         assert!(imported.join("chapters/[x] অধ্যায়.tex").exists());
-        fs::remove_dir_all(base).unwrap();
+    }
+    #[test]
+    fn saving_into_the_project_leaves_out_the_earlier_zip_file() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().join("Paper");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("main.tex"), "first").unwrap();
+        // The app keeps the project's folder in its canonical form.
+        let root = fs::canonicalize(root).unwrap();
+        let zip = temporary.path().join("Paper/Paper.zip");
+        save(&root, &zip, 0).unwrap();
+        fs::write(root.join("main.tex"), "second").unwrap();
+        save(&root, &zip, 0).unwrap();
+        let copy = import(&zip, temporary.path()).unwrap();
+        assert_eq!(fs::read_to_string(copy.join("main.tex")).unwrap(), "second");
+        assert_eq!(fs::read_dir(copy).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2, "nothing temporary stays");
+        let error = save(&root, &root.join("missing/Paper.zip"), 0).unwrap_err();
+        assert!(error.contains("Couldn't save the ZIP file"), "{error}");
     }
 
-    /// Packs `files` with Apple's zip, as Overleaf does: no folder around them.
-    fn packed(base: &Path, files: &[&str]) -> PathBuf {
-        let _ = fs::remove_dir_all(base);
+    /// Packs `files` with the system's tar, without a folder around them, as Overleaf does.
+    fn packed(base: &Path, files: &[&str], compression: &str) -> PathBuf {
         fs::create_dir_all(base.join("source/figures")).unwrap();
         for file in files {
             fs::write(base.join("source").join(file), format!("content of {file}")).unwrap();
         }
         let zip = base.join("My Paper.zip");
-        let status = Command::new("/usr/bin/zip")
+        // Git brings another tar to Windows, which can't write ZIP files.
+        let tar = if cfg!(windows) { r"C:\Windows\System32\tar.exe" } else { "/usr/bin/tar" };
+        let made = Command::new(tar)
             .current_dir(base.join("source"))
-            .args(["-q", "-r"])
+            .args(["-a", "--options", &format!("zip:compression={compression}"), "-cf"])
             .arg(&zip)
             .arg(".")
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success());
+        assert!(made.status.success(), "{made:?}");
         zip
     }
     #[test]
     fn an_overleaf_download_becomes_a_project_named_after_it() {
-        let base = std::env::temp_dir().join(format!("localtex-import-{}", std::process::id()));
-        let zip = packed(&base, &["main.tex", "figures/plot.pdf", ".DS_Store"]);
-        let project = import(&zip, &base).unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let base = temporary.path();
+        let zip = packed(base, &["main.tex", "figures/plot.pdf", ".DS_Store"], "deflate");
+        let project = import(&zip, base).unwrap();
         assert_eq!(project, base.join("My Paper"));
         assert_eq!(
             fs::read_to_string(project.join("figures/plot.pdf")).unwrap(),
             "content of figures/plot.pdf"
         );
         assert!(!project.join(".DS_Store").exists());
-        fs::remove_dir_all(base).unwrap();
     }
     /// The interface looks for these words, and then asks for another folder (App.tsx).
     #[test]
     fn a_folder_that_cannot_be_written_to_is_named_as_the_reason() {
         let folder = tempfile::tempdir().unwrap();
-        fs::write(folder.path().join("main.tex"), "text").unwrap();
-        let zip = folder.path().join("paper.zip");
-        let made = Command::new("/usr/bin/zip")
-            .args(["-q", "paper.zip", "main.tex"])
-            .current_dir(folder.path())
-            .status();
-        assert!(made.unwrap().success());
+        let zip = packed(folder.path(), &["main.tex"], "deflate");
         let error = import(&zip, &folder.path().join("missing")).unwrap_err();
         assert!(error.contains("Couldn't create the project folder"), "{error}");
     }
     #[test]
     fn damaged_and_hostile_files_leave_nothing_behind() {
-        let base = std::env::temp_dir().join(format!("localtex-hostile-{}", std::process::id()));
-        let zip = packed(&base, &["main.tex", "aa_evil.tex"]);
+        let temporary = tempfile::tempdir().unwrap();
+        let base = temporary.path().join("base");
+        // Stored as it is, the content can be changed in place.
+        let zip = packed(&base, &["main.tex", "aa_evil.tex"], "store");
         let good = fs::read(&zip).unwrap();
         let replaced = |from: &[u8], to: &[u8]| {
             let mut bytes = good.clone();
@@ -384,7 +447,6 @@ mod tests {
             assert!(error.contains(expected), "{error}");
             assert_eq!(fs::read_dir(&base).unwrap().count(), before);
         }
-        assert!(!base.parent().unwrap().join("evil.tex").exists());
-        fs::remove_dir_all(base).unwrap();
+        assert!(!temporary.path().join("evil.tex").exists());
     }
 }

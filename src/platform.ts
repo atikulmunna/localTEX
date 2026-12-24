@@ -19,6 +19,9 @@ const appleKeys =
 /** What this system calls its places. */
 export const trash = mac ? "Trash" : "Recycle Bin";
 export const fileManager = mac ? "Finder" : "Explorer";
+/** A folder as people write it: Rust puts \\?\ in front of Windows paths. */
+export const plainPath = (path: string) =>
+  path.replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\/, "");
 export const latexDownload = mac
   ? { name: "MacTeX", url: "https://tug.org/mactex/" }
   : { name: "MiKTeX", url: "https://miktex.org/download" };

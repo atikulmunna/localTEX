@@ -209,10 +209,6 @@
   border-radius: 14px;
   background: var(--group);
 }
-[data-platform="macos"] .recent-row {
-  border: 0;
-  border-radius: 10px;
-}
 
 /* Sidebar: the full height of the window, over AppKit's glass */
 [data-platform="macos"] .sidebar {
@@ -620,186 +616,85 @@
 }
 
 /* Home: the project list, written straight onto the window's frosted glass */
-[data-platform="macos"] .home {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
 [data-platform="macos"] .home-sidebar {
   padding: 4px 12px 12px;
-  gap: 2px;
 }
 [data-platform="macos"] .home-sidebar .button {
   min-height: 32px;
   margin-bottom: 8px;
 }
 [data-platform="macos"] :is(.home-action, .home-current) {
-  display: flex;
-  align-items: center;
   gap: 9px;
   height: 28px;
   padding: 0 9px;
   border-radius: 7px;
-  font-size: var(--fs-ui);
-  text-align: left;
 }
-[data-platform="macos"] .home-action:hover {
-  background: var(--hover);
+[data-platform="macos"] .home-action {
+  font-weight: 400;
 }
 [data-platform="macos"] .home-action svg {
   color: var(--folder);
 }
 [data-platform="macos"] .home-current {
-  margin-top: 14px;
   background: var(--accent-fill);
   color: #fff;
-  font-weight: 600;
 }
 [data-platform="macos"][data-inactive] .home-current {
   background: color-mix(in srgb, var(--text) 14%, transparent);
   color: var(--text);
 }
-[data-platform="macos"] .home-current small {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
 [data-platform="macos"] .home-sidebar footer {
-  margin-top: auto;
   padding: 0 9px;
 }
 [data-platform="macos"] .home-projects {
-  flex: 1;
-  min-width: 0;
-  overflow: auto;
   padding: 4px 28px 28px;
 }
 [data-platform="macos"] .home-projects > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
   padding-bottom: 16px;
 }
 [data-platform="macos"] .home-projects h1 {
+  font-family: inherit;
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.4px;
 }
 [data-platform="macos"] .home-projects .search-field {
   width: 260px;
-  margin: 0;
-}
-[data-platform="macos"] .home-projects table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0;
 }
 [data-platform="macos"] .home-projects th {
   padding: 0 10px 6px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  font-weight: 500;
-}
-[data-platform="macos"] .home-projects th:is(.opened, .modified) {
-  width: 150px;
 }
 [data-platform="macos"] .home-projects th.actions {
   width: 84px;
 }
-/* The column is named for screen readers only. */
-[data-platform="macos"] .home-projects th.actions span {
-  position: absolute;
-  clip-path: inset(50%);
-}
 [data-platform="macos"] .home-projects th button {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 0;
   font-size: 12px;
-  color: var(--secondary);
-}
-[data-platform="macos"] .home-projects th:not([aria-sort="none"]) button {
-  color: var(--text);
-  font-weight: 600;
 }
 [data-platform="macos"] .home-projects td {
   height: 48px;
   padding: 0 10px;
-  color: var(--secondary);
-  font-size: var(--fs-ui);
-  border-bottom: 1px solid var(--border);
 }
-[data-platform="macos"] .home-projects tbody tr:not(.gone):hover td {
-  background: var(--hover);
+[data-platform="macos"] .home-projects tbody tr:not(.gone) {
+  cursor: default;
 }
 [data-platform="macos"] .home-projects td.title button {
-  display: flex;
-  align-items: center;
   gap: 11px;
-  width: 100%;
-  padding: 0;
-  text-align: left;
-}
-[data-platform="macos"] .home-projects td.title svg {
-  color: var(--accent);
-}
-[data-platform="macos"] .home-projects td.title span {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-[data-platform="macos"] .home-projects :is(td strong, td small) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 [data-platform="macos"] .home-projects td strong {
-  font-weight: 600;
-  color: var(--text);
+  font-size: inherit;
 }
 [data-platform="macos"] .home-projects td small {
   font-size: 12px;
-  color: var(--secondary);
 }
-[data-platform="macos"] .home-projects td.actions {
-  text-align: right;
-  white-space: nowrap;
-}
-[data-platform="macos"] .home-projects td.actions .icon-button {
-  opacity: 0;
-}
-[data-platform="macos"] .home-projects tr:is(:hover, :focus-within, .gone) .icon-button {
-  opacity: 1;
-}
-[data-platform="macos"] .home-none {
-  padding: 40px;
-  text-align: center;
-  color: var(--secondary);
+[data-platform="macos"] .home-projects td.actions .icon-button:hover {
+  background: var(--hover);
 }
 [data-platform="macos"] .home-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
   gap: 16px;
-  padding: 0 40px 60px;
-  text-align: center;
-  color: var(--secondary);
 }
 [data-platform="macos"] .home-empty h1 {
-  font-family: var(--font-serif);
   font-size: 46px;
-  font-weight: 400;
   letter-spacing: -1px;
-  color: var(--text);
-}
-[data-platform="macos"] .home-empty em {
-  color: var(--accent);
 }
 [data-platform="macos"] .home-empty p {
   max-width: 420px;
@@ -807,9 +702,7 @@
   line-height: 1.55;
 }
 [data-platform="macos"] .home-empty > div {
-  display: flex;
   gap: 10px;
-  margin: 8px 0;
 }
 
 /* Version history: the list on the sidebar's glass, selected like a file */

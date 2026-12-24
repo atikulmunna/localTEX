@@ -13,9 +13,9 @@ A LaTeX editor for Windows and Mac that runs entirely on your own computer. Writ
 ![Four views of localTEX on a Mac: the home screen with every project, a paper beside its compiled PDF, citation suggestions while writing, and the light appearance](docs/localtex-workspace.png)
 
 - **Overleaf-style writing:** a formatting toolbar, live PDF preview, spell check, word count, and jumping between source and PDF.
-- **No account and no cloud.** Your files never leave your computer. localTEX only goes online to download LaTeX packages and, on a Mac, new versions of itself.
+- **No account and no cloud.** Your files never leave your computer. localTEX only goes online to download LaTeX packages and to look for new versions of itself.
 - **Packages handled for you.** When a document uses a package you don't have, localTEX downloads it before compiling.
-- **Version history** (Mac): every project keeps its earlier versions, to compare and restore.
+- **Version history:** every project keeps its earlier versions, to compare and restore.
 - **Works with your existing projects** from Overleaf, TeXstudio, TeXworks or VS Code.
 
 ## Install on a Mac
@@ -31,12 +31,10 @@ If localTEX can't find LaTeX, set its folder in **Settings → LaTeX → LaTeX f
 The rest of this guide is written for Windows. On a Mac:
 
 - Use **⌘** wherever it says Ctrl. The exceptions are redo (⇧⌘Z), fold and unfold (⌥⌘[ and ⌥⌘]) and select a column (⌥-drag). ⌃⌘S also shows or hides the sidebar, ⌘. stops a compile, and every command is in the menu bar.
-- The home screen lists every project you have opened, the latest first. Click **Last opened**, **Last modified** or **Title** to sort, or search by name. Removing a project from the list doesn't touch its files. The house button in the toolbar brings you back here.
-- **Import ZIP** on the home screen turns a ZIP file into a project, so there is no need to unpack an Overleaf download (**Menu → Download → Source**) first. The project becomes a new folder next to the ZIP file. You can also drop a ZIP file or a project folder on the home screen.
 - **Share** in the toolbar, or **File → Share…**, saves your work, packs the project into a ZIP file and opens the share menu (AirDrop, Mail, Messages and so on). The ZIP holds the files you see in the sidebar, without build output or hidden folders.
-- **Version history** opens from the **History** button in the toolbar, next to Share. localTEX keeps a version of the project's text files when you open it and as you save, at most one every five minutes. Pick a version to see what changed, word by word, or everything that has changed since then. Give the important ones a name, and restore one file or all of them; the files as they were are kept as a version too, so a restore can be undone. Versions stay in the project's hidden `.localtex` folder. They thin out after a day, except the ones you named, and images aren't included.
+- The house button in the toolbar goes to the home screen, and the **History** button next to Share opens the version history.
 - **Compiling is faster with pdfLaTeX.** Loading a document's packages often takes longer than typesetting it, so localTEX saves them after the first build and starts the next previews from there until you change the preamble. Exported PDFs are always built in full.
-- **New versions** are announced in the status bar and on the home screen. Click **Install** and localTEX updates itself, then reopens your project. **localTEX → Check for Updates…** asks right away.
+- **New versions** install themselves: click **Install** in the notice, and localTEX updates and reopens your project. **localTEX → Check for Updates…** asks right away.
 - Deleted files go to the Trash, spell check uses your Mac's dictionaries, and **Settings → Appearance** can follow the system.
 
 ## Install on Windows
@@ -95,13 +93,25 @@ TeX Live works too, and it includes its own Perl, so you can skip Step 2. TeX Li
 
 ### Start a new project
 
-On the welcome screen, click **New project**, pick **Research article** or **Thesis**, choose a name and where to save it. localTEX creates the folder with a ready-to-compile `main.tex`.
+On the home screen, click **New project**, pick **Research article** or **Thesis**, choose a name and where to save it. localTEX creates the folder with a ready-to-compile `main.tex`.
 
 ### Open an existing project
 
-Click **Open folder** and choose the folder that contains your `.tex` files. Recent projects appear on the welcome screen.
+Click **Open folder** and choose the folder that contains your `.tex` files.
 
-**From Overleaf:** in your Overleaf project, open **Menu → Download → Source**. Right-click the downloaded `.zip`, choose **Extract All**, then open the extracted folder in localTEX. localTEX detects the main document and the right engine (XeLaTeX for documents that load `fontspec`, for example).
+**From Overleaf:** in your Overleaf project, open **Menu → Download → Source**. In localTEX, click **Import ZIP** on the home screen and choose the downloaded file. There is no need to unpack it first: the project becomes a new folder next to the ZIP file. You can also drop a ZIP file or a project folder on the home screen. localTEX detects the main document and the right engine (XeLaTeX for documents that load `fontspec`, for example).
+
+### Find your projects again
+
+The home screen lists every project you have opened, the latest first. Click **Last opened**, **Last modified** or **Title** to sort, or search by name. Removing a project from the list doesn't touch its files. The **lτ** button at the top left brings you back here.
+
+### Send a project to someone
+
+**Save as ZIP** in the top bar saves your work and packs the project into a ZIP file, to send or to upload to Overleaf. It holds the files you see in the sidebar, without build output or hidden folders.
+
+### Go back to an earlier version
+
+Click **All changes saved** in the status bar to open the version history. localTEX keeps a version of the project's text files when you open it and as you save, at most one every five minutes. Pick a version to see what changed, word by word, or everything that has changed since then. Give the important ones a name, and restore one file or all of them; the files as they were are kept as a version too, so a restore can be undone. Versions stay in the project's hidden `.localtex` folder. They thin out after a day, except the ones you named, and images aren't included.
 
 ### Compile and view the PDF
 
@@ -162,9 +172,9 @@ A localTEX project is an ordinary folder, so the same folder opens in TeXstudio,
 
 ## Privacy
 
-There are no accounts, analytics, AI features or cloud compilation. Fonts and the PDF viewer are built in. localTEX connects to the internet only to download LaTeX packages: during setup, and when a document needs one that isn't installed. You can turn the second one off in **Settings → LaTeX → Download missing packages automatically**; failed builds then offer **Install and compile** instead.
+There are no accounts, analytics, AI features or cloud compilation. Fonts and the PDF viewer are built in. localTEX connects to the internet to download LaTeX packages: during setup, and when a document needs one that isn't installed. You can turn the second one off in **Settings → LaTeX → Download missing packages automatically**; failed builds then offer **Install and compile** instead.
 
-On a Mac, localTEX also reads a [small file on GitHub](docs/versions.json) once a day to see which version is the newest. Nothing about you or your documents is sent with it, and **Settings → Updates** turns it off. A new version is downloaded from this project's releases only when you click **Install**, and is installed only if it was signed with the author's key.
+localTEX also reads a [small file on GitHub](docs/versions.json) once a day to see which version is the newest. Nothing about you or your documents is sent with it, and **Settings → Updates** turns it off. On Windows, the notice opens the new version's download page. On a Mac, a new version is downloaded from this project's releases only when you click **Install**, and is installed only if it was signed with the author's key.
 
 ## Limits
 

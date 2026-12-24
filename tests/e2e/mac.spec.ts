@@ -205,7 +205,7 @@ test("a ZIP file becomes a project next to it, after one question", async ({ pag
   await expect(page.locator(".cm-content")).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "folder is D:/Auto test" })).toBeVisible();
   expect(await ipc(page, "fileOps")).toEqual([
-    { command: "import_zip", zip: "C:/Downloads/My Paper.zip", parent: "C:/Downloads" },
+    { command: "import_zip", zip: "C:/Downloads/My Paper.zip", parent: "C:/Downloads/" },
   ]);
   expect(await ipc(page, "dialogs")).toHaveLength(1);
   expect((await ipc(page, "settings")).recent[0]).toBe("D:/Auto test");
@@ -217,7 +217,7 @@ test("a ZIP file whose folder is read-only asks where the project goes", async (
   await page.getByRole("button", { name: "Import ZIP" }).click();
   await expect(page.locator(".cm-content")).toBeVisible();
   expect((await ipc(page, "fileOps")).map((op: any) => op.parent)).toEqual([
-    "C:/Downloads",
+    "C:/Downloads/",
     "D:/Papers",
   ]);
   const [, folder] = await ipc(page, "dialogs");

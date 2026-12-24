@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "./api";
+import { fileManager, plainPath } from "./platform";
 import { timeAgo } from "./time";
 import type { Update } from "./updates";
 
@@ -88,16 +89,17 @@ export function Home({
     const words = query.trim().toLowerCase();
     const list: Row[] = recent
       .map((path) => {
-        const parts = path.split(/[\\/]/).filter(Boolean);
+        const plain = plainPath(path);
+        const title = plain.split(/[\\/]/).filter(Boolean).at(-1) ?? plain;
         return {
           path,
-          title: parts.at(-1) ?? path,
-          folder: path.slice(0, path.length - (parts.at(-1)?.length ?? 0) - 1),
+          title,
+          folder: plain.slice(0, plain.length - title.length - 1),
           opened: opened[path],
           modified: modified[path],
         };
       })
-      .filter((row) => row.path.toLowerCase().includes(words));
+      .filter((row) => plainPath(row.path).toLowerCase().includes(words));
     // `recent` is already in the order of opening, which also places projects from before
     // the time was recorded.
     if (sort.by === "title")
@@ -210,7 +212,7 @@ export function Home({
                   >
                     <td className="title">
                       {/* The row opens on a click; the button does so from the keyboard. */}
-                      <button disabled={gone} title={row.path}>
+                      <button disabled={gone} title={plainPath(row.path)}>
                         <FileText size={17} />
                         <span>
                           <strong>{row.title}</strong>
@@ -228,8 +230,8 @@ export function Home({
                       {!gone && (
                         <button
                           className="icon-button"
-                          aria-label={`Show ${row.title} in Finder`}
-                          title="Show in Finder"
+                          aria-label={`Show ${row.title} in ${fileManager}`}
+                          title={`Show in ${fileManager}`}
                           onClick={() => onReveal(row.path)}
                         >
                           <FolderSearch size={15} />

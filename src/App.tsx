@@ -18,6 +18,7 @@ import {
   Command,
   FilePlus2,
   FolderPlus,
+  FileArchive,
   FileText,
   Files,
   FolderOpen,
@@ -84,7 +85,7 @@ import {
 import { demoDocuments, demoProject } from "./demo";
 import { SerialQueue } from "./serial";
 import { toggleWrap } from "./formatting";
-import { fileManager, keys, latexDownload, mac, trash } from "./platform";
+import { fileManager, keys, latexDownload, mac, plainPath, trash } from "./platform";
 import type {
   BufferFile,
   BuildEvent,
@@ -696,10 +697,12 @@ export default function App() {
     view.focus();
     if (light) lightLine(view, target.from);
   }
-  async function loadProject(directory: string) {
-    if (!(await safeLeave())) return;
+  /** Opens a project, and says whether that worked. */
+  async function loadProject(directory: string): Promise<boolean> {
+    if (!(await safeLeave())) return false;
     leaveHistory();
     setBusy(true);
+    let opened = false;
     try {
       const p = await api.open(directory);
       // The files as they are now, before anything is edited.
@@ -723,8 +726,7 @@ export default function App() {
         recent: [
           p.directory,
           ...settings.recent.filter((r) => r !== p.directory),
-          // The Mac's home screen keeps every project; the welcome screen shows a few.
-        ].slice(0, mac ? 1000 : 8),
+        ].slice(0, 1000),
         opened: { ...settings.opened, [p.directory]: Date.now() },
       };
       setSettings(next);
@@ -742,11 +744,13 @@ export default function App() {
         setTabs([first]);
         selectActive(first);
       }
+      opened = true;
     } catch (e) {
       notify(e);
     } finally {
       setBusy(false);
     }
+    return opened;
   }
   async function openFolder() {
     if (!desktop) {
@@ -765,7 +769,7 @@ export default function App() {
   /** Unpacks a ZIP file next to itself, or in a folder of the user's choice if that can't be. */
   async function unpackZip(zip: string) {
     try {
-      return await api.importZip(zip, zip.replace(/[\\/][^\\/]+$/, "") || "/");
+      return await api.importZip(zip, zip.replace(/[^\\/]+$/, ""));
     } catch (e) {
       // On a disk image, for example, or in a folder that localTEX may not write to.
       if (!String(e).includes("Couldn't create the project folder")) throw e;
@@ -774,7 +778,8 @@ export default function App() {
       directory: true,
       multiple: false,
       title: "localTEX can't unpack the project next to its ZIP file. Choose a folder for it.",
-      defaultPath: settings.recent[0]?.replace(/[\\/][^\\/]+[\\/]?$/, "") || undefined,
+      defaultPath:
+        plainPath(settings.recent[0] ?? "").replace(/[\\/][^\\/]+[\\/]?$/, "") || undefined,
     });
     return typeof parent === "string" ? api.importZip(zip, parent) : null;
   }
@@ -792,9 +797,8 @@ export default function App() {
       setBusy(true);
       const directory = await unpackZip(file);
       if (!directory) return;
-      await loadProject(directory);
-      if (projectRef.current?.directory === directory)
-        notify(`Imported. The project's folder is ${directory}`);
+      if (await loadProject(directory))
+        notify(`Imported. The project's folder is ${plainPath(directory)}`);
     } catch (e) {
       notify(e);
     } finally {
@@ -1233,6 +1237,23 @@ export default function App() {
     try {
       await saveAll(false);
       await api.share(project.id);
+    } catch (error) {
+      notify(error);
+    }
+  }
+  /** The same ZIP file without a share menu: saved next to the project, or anywhere else. */
+  async function saveZip() {
+    if (!project || !desktop) return;
+    try {
+      const destination = await save({
+        title: "Save the project as a ZIP file",
+        defaultPath: `${plainPath(project.directory)}.zip`,
+        filters: [{ name: "ZIP file", extensions: ["zip"] }],
+      });
+      if (!destination) return;
+      await saveAll(false);
+      await api.saveZip(project.id, destination);
+      notify(`Saved ${destination}`);
     } catch (error) {
       notify(error);
     }
@@ -1682,7 +1703,6 @@ export default function App() {
     // Files dragged in from Explorer or the Finder are copied into the project.
     void getCurrentWebview()
       .onDragDropEvent(({ payload }) => {
-        if (!projectRef.current && !mac) return;
         if (payload.type === "enter" || payload.type === "over") setDropping(true);
         else setDropping(false);
         if (payload.type === "drop") void actions.current.drop(payload.paths);
@@ -1784,6 +1804,10 @@ export default function App() {
       run: () => void openFolder(),
     },
     { label: "New project", hint: "", run: () => setModal("new") },
+    ...(desktop ? [{ label: "Import ZIP", hint: "", run: () => void importZip() }] : []),
+    ...(desktop && project && !mac
+      ? [{ label: "Save as ZIP", hint: "", run: () => void saveZip() }]
+      : []),
     {
       label: mode === "write" ? "Switch to Review" : "Switch to Write",
       hint: "Ctrl J",
@@ -1994,6 +2018,16 @@ export default function App() {
               >
                 <Save size={18} />
               </button>
+              {desktop && (
+                <button
+                  className="icon-button hide-compact"
+                  title="Save as ZIP, to send it or upload it to Overleaf"
+                  aria-label="Save as ZIP"
+                  onClick={() => void saveZip()}
+                >
+                  <FileArchive size={18} />
+                </button>
+              )}
               {buildStatus === "running" ? (
                 <div className="compile-group">
                   <button
@@ -2053,7 +2087,7 @@ export default function App() {
         </div>
       </header>
       )}
-      {!project && mac ? (
+      {!project && desktop ? (
         <Home
           recent={settings.recent}
           opened={settings.opened ?? {}}
@@ -2139,47 +2173,22 @@ export default function App() {
             <section className="recent-projects">
               <div className="section-heading">
                 <h2>Pick up where you left off</h2>
-                <span>
-                  {settings.recent.length
-                    ? `${settings.recent.length} recent project${settings.recent.length === 1 ? "" : "s"}`
-                    : "A fresh page awaits"}
-                </span>
+                <span>A fresh page awaits</span>
               </div>
-              {settings.recent.length ? (
-                settings.recent.map((path) => (
-                  <button
-                    key={path}
-                    className="recent-row"
-                    onClick={() => void loadProject(path)}
-                  >
-                    <span className="project-icon">
-                      <FileText size={20} />
-                    </span>
-                    <span>
-                      <strong>{filename(path)}</strong>
-                      <small>{path.replace(/^\\\\\?\\/, "")}</small>
-                    </span>
-                    <ChevronRight size={18} />
-                  </button>
-                ))
-              ) : (
-                <div className="first-project">
-                  <BookOpen size={26} />
-                  <div>
-                    <strong>Make room for your next idea.</strong>
-                    <p>
-                      Open an existing LaTeX folder or begin with a carefully
-                      prepared template.
-                    </p>
-                  </div>
+              <div className="first-project">
+                <BookOpen size={26} />
+                <div>
+                  <strong>Make room for your next idea.</strong>
+                  <p>
+                    Open an existing LaTeX folder or begin with a carefully
+                    prepared template.
+                  </p>
                 </div>
-              )}
+              </div>
             </section>
-            {!desktop && (
-              <button className="text-button" onClick={loadDemo}>
-                Explore the browser preview <ArrowRight size={15} />
-              </button>
-            )}
+            <button className="text-button" onClick={loadDemo}>
+              Explore the browser preview <ArrowRight size={15} />
+            </button>
           </div>
           <footer className="welcome-footer">
             <button className="text-button" onClick={() => setModal("help")}>

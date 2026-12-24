@@ -1,4 +1,3 @@
-#[cfg(target_os = "macos")]
 mod archive;
 mod compiler;
 #[cfg(target_os = "macos")]
@@ -1214,7 +1213,6 @@ fn export_pdf(state: State<'_, AppState>, project_id: String, destination: Strin
     )
 }
 /// Unpacks a ZIP file into a new project folder in `parent`, and returns that folder.
-#[cfg(target_os = "macos")]
 #[tauri::command]
 async fn import_zip(zip: PathBuf, parent: PathBuf) -> Result<PathBuf> {
     tauri::async_runtime::spawn_blocking(move || archive::import(&zip, &parent))
@@ -1229,6 +1227,20 @@ async fn last_modified(directory: PathBuf) -> Result<Option<u64>> {
         .map_err(|e| e.to_string())
         .map(|time| Some(time?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64))
 }
+/// Packs the saved project into a ZIP file at `destination`. `zone` is the local time's distance
+/// from UTC in seconds.
+#[tauri::command]
+async fn save_zip(
+    state: State<'_, AppState>,
+    project_id: String,
+    destination: PathBuf,
+    zone: i64,
+) -> Result<()> {
+    let root = root(&state, &project_id)?;
+    tauri::async_runtime::spawn_blocking(move || archive::save(&root, &destination, zone))
+        .await
+        .map_err(|e| e.to_string())?
+}
 /// Packs the saved project into a ZIP file and offers it in the system's share menu.
 #[cfg(target_os = "macos")]
 #[tauri::command]
@@ -1236,10 +1248,11 @@ async fn share_project(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     project_id: String,
+    zone: i64,
 ) -> Result<()> {
     let root = root(&state, &project_id)?;
     let folder = std::env::temp_dir().join("app.localtex.studio.share");
-    let zip = tauri::async_runtime::spawn_blocking(move || archive::create(&root, &folder))
+    let zip = tauri::async_runtime::spawn_blocking(move || archive::create(&root, &folder, zone))
         .await
         .map_err(|e| e.to_string())??;
     app.run_on_main_thread(move || mac::share(&zip))
@@ -1442,7 +1455,7 @@ pub fn run() {
             update::reopen_updated,
             #[cfg(target_os = "macos")]
             share_project,
-            #[cfg(target_os = "macos")]
+            save_zip,
             import_zip,
             last_modified
         ])

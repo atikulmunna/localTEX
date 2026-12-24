@@ -22,18 +22,18 @@ serde_json = "1"
 tempfile = "3"
 notify = "8"
 localtex-core = { path = "../crates/localtex-core" }
+# Already part of the build through Tauri; used for ZIP files.
+flate2 = "1"
 
 [target.'cfg(windows)'.dependencies]
 # Already part of the build through Tauri's WebView2 bindings; used for spell checking.
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Already part of the build through Tauri; used for shared ZIP files, and for the window's
-# glass, toolbar and spelling.
-flate2 = "1"
 # Checking an update's signature with the system's Security framework, and swapping apps.
 core-foundation = "0.10"
 libc = "0.2"
+# Already part of the build through Tauri; used for the window's glass, toolbar and spelling.
 objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-foundation = "0.3"

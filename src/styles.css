@@ -761,55 +761,6 @@ kbd {
   max-width: 420px;
   margin-top: 4px;
 }
-.recent-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  padding: 12px 12px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  border-radius: 9px;
-}
-.recent-row:hover {
-  background: var(--hover);
-}
-.recent-row > span:nth-child(2) {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.recent-row strong {
-  font-weight: 600;
-  font-size: 15px;
-}
-.recent-row small {
-  font-size: var(--fs-meta);
-  color: var(--secondary);
-  max-width: 520px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.recent-row > svg:last-child {
-  margin-left: auto;
-  color: var(--muted);
-}
-.recent-row:hover > svg:last-child {
-  color: var(--accent);
-}
-.project-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 46px;
-  background: var(--accent-soft);
-  border-radius: 9px;
-  color: var(--accent-text);
-  flex-shrink: 0;
-}
 .welcome-footer {
   display: flex;
   align-items: center;
@@ -819,6 +770,205 @@ kbd {
   padding: 20px 0;
   color: var(--muted);
   font-size: var(--fs-meta);
+}
+
+/* Home: every project opened before. mac.css gives it the Mac's own look. */
+.home {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.home-sidebar {
+  padding: 16px 12px;
+  gap: 2px;
+}
+.home-sidebar .button {
+  margin-bottom: 10px;
+}
+.home-action,
+.home-current {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  text-align: left;
+}
+.home-action:hover {
+  background: var(--hover);
+}
+.home-action svg {
+  color: var(--secondary);
+}
+.home-current {
+  margin-top: 14px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.home-current small {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.home-sidebar footer {
+  margin-top: auto;
+  padding: 0 12px;
+}
+.home-projects {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 28px 40px 40px;
+}
+.home-projects > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 22px;
+}
+.home-projects h1 {
+  font-family: var(--font-serif);
+  font-size: 34px;
+  font-weight: 400;
+  letter-spacing: -0.6px;
+}
+.home-projects .search-field {
+  width: 280px;
+  margin: 0;
+}
+.home-projects table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.home-projects th {
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-weight: 500;
+}
+.home-projects th:is(.opened, .modified) {
+  width: 150px;
+}
+.home-projects th.actions {
+  width: 100px;
+}
+/* The column is named for screen readers only. */
+.home-projects th.actions span {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.home-projects th button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  font-size: var(--fs-meta);
+  color: var(--secondary);
+}
+.home-projects th:not([aria-sort="none"]) button {
+  color: var(--text);
+  font-weight: 600;
+}
+.home-projects td {
+  height: 58px;
+  padding: 0 12px;
+  color: var(--secondary);
+  font-size: var(--fs-ui);
+  border-bottom: 1px solid var(--border);
+}
+.home-projects tbody tr:not(.gone) {
+  cursor: pointer;
+}
+.home-projects tbody tr:not(.gone):hover td {
+  background: var(--hover);
+}
+.home-projects td.title button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+}
+.home-projects td.title svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.home-projects td.title span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.home-projects :is(td strong, td small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-projects td strong {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text);
+}
+.home-projects td small {
+  font-size: var(--fs-meta);
+  color: var(--secondary);
+}
+.home-projects td.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.home-projects td.actions .icon-button {
+  opacity: 0;
+}
+.home-projects td.actions .icon-button:hover {
+  background: var(--raised);
+}
+.home-projects tr:is(:hover, :focus-within, .gone) .icon-button {
+  opacity: 1;
+}
+.home-none {
+  padding: 40px;
+  text-align: center;
+  color: var(--secondary);
+}
+.home-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 0 40px 60px;
+  text-align: center;
+  color: var(--secondary);
+}
+.home-empty h1 {
+  font-family: var(--font-serif);
+  font-size: 54px;
+  font-weight: 400;
+  letter-spacing: -1.4px;
+  color: var(--text);
+}
+.home-empty em {
+  color: var(--accent);
+}
+.home-empty p {
+  max-width: 440px;
+  font-size: 15.5px;
+  line-height: 1.6;
+}
+.home-empty > div {
+  display: flex;
+  gap: 12px;
+  margin: 8px 0;
 }
 
 /* Workspace */
@@ -834,6 +984,11 @@ kbd {
   display: flex;
   flex-direction: column;
   background: var(--bg);
+}
+/* pdf.js styles a sidebar of its own, with rounded corners and a shadow. */
+:root:not([data-platform="macos"]) .sidebar {
+  border-radius: 0;
+  box-shadow: none;
 }
 .sidebar-tabs {
   display: flex;

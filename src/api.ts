@@ -15,6 +15,8 @@ import type {
   ToolStatus,
 } from "./types";
 export const desktop = isTauri();
+/** The local time's distance from UTC in seconds, for the dates in ZIP files. */
+const zone = () => new Date().getTimezoneOffset() * -60;
 export const api = {
   settings: () => invoke<Settings>("load_settings"),
   saveSettings: (settings: Settings) =>
@@ -139,7 +141,10 @@ export const api = {
   lastModified: (directory: string) =>
     invoke<number | null>("last_modified", { directory }),
   /** Mac only: packs the saved project into a ZIP file and opens the share menu. */
-  share: (projectId: string) => invoke<void>("share_project", { projectId }),
+  share: (projectId: string) => invoke<void>("share_project", { projectId, zone: zone() }),
+  /** Packs the saved project into a ZIP file at `destination`. */
+  saveZip: (projectId: string, destination: string) =>
+    invoke<void>("save_zip", { projectId, destination, zone: zone() }),
   /** Mac only: puts a newer version in this one's place. It starts at the next launch. */
   installUpdate: (version: string) => invoke<void>("install_update", { version }),
   cancelUpdate: () => invoke<void>("cancel_update"),
