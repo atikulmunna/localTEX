@@ -1,7 +1,7 @@
 # localTEX
 
 <p>
-  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.4.0/localTEX_0.4.0_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="56" alt="Download for Windows, version 0.4.0"></picture></a>
+  <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.4.2/localTEX_0.4.2_x64-setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-windows-dark.svg"><img src="docs/download-windows.svg" width="206" height="56" alt="Download for Windows, version 0.4.2"></picture></a>
   &nbsp;
   <a href="https://github.com/atikulmunna/localTEX/releases/download/v0.4.1/localTEX_0.4.1_aarch64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/download-mac-dark.svg"><img src="docs/download-mac.svg" width="172" height="56" alt="Download for Mac, version 0.4.1"></picture></a>
 </p>
@@ -62,7 +62,7 @@ localTEX runs on Windows 10 and 11 (64-bit). You'll need an internet connection 
 
 ### Step 3: Install localTEX
 
-1. [Download localTEX for Windows](https://github.com/atikulmunna/localTEX/releases/download/v0.4.0/localTEX_0.4.0_x64-setup.exe) and run the installer.
+1. [Download localTEX for Windows](https://github.com/atikulmunna/localTEX/releases/download/v0.4.2/localTEX_0.4.2_x64-setup.exe) and run the installer.
 2. Windows may show **"Windows protected your PC"**, because the installer isn't digitally signed yet. Click **More info**, then **Run anyway**.
 3. localTEX installs for your Windows account only, so it doesn't need administrator rights. It adds a Start menu entry and a desktop shortcut.
 

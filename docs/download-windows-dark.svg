@@ -7,5 +7,5 @@
     <path fill="#ffb900" d="M8.4 8.4H16V16H8.4z"/>
   </g>
   <text x="40" y="22.8" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="500">Download for Windows</text>
-  <text x="103" y="51" text-anchor="middle" fill="#9198a1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">v0.4.0</text>
+  <text x="103" y="51" text-anchor="middle" fill="#9198a1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">v0.4.2</text>
 </svg>
